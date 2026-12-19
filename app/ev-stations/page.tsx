@@ -16,36 +16,16 @@ import type {
   Map as LeafletMap,
   Marker as LeafletMarker,
 } from "leaflet";
-
-type Connector = "CCS2" | "Type 2" | "CHAdeMO" | "Tesla Supercharger";
-
-interface Station {
-  id: string;
-  name: string;
-  district: string;
-  address: string;
-  lat: number;
-  lng: number;
-  connector: Connector;
-  powerKw: number;
-  pricePerKwh: number;
-  status: "Available" | "Charging" | "Faulty" | "Offline";
-  lastUpdated: string;
-  reportsCount: { working: number; faulty: number };
-}
+import {
+  BROKEN_REPORT_THRESHOLD,
+  reportStation,
+  useEvStore,
+  type Connector,
+  type Station,
+} from "@/lib/evStore";
 
 interface GeoStation extends Station {
   distanceKm: number;
-}
-
-interface Ticket {
-  id: string;
-  stationId: string;
-  stationName: string;
-  issue: string;
-  source: "Auto (Fault Status)" | "Driver Report";
-  status: "Open" | "In Progress" | "Resolved";
-  time: string;
 }
 
 interface ChatMessage {
@@ -86,106 +66,6 @@ const STATUS_BADGES: Record<Station["status"], { bg: string; color: string }> = 
   Offline: { bg: "#e2e8f0", color: "#475569" },
 };
 
-const INITIAL_STATIONS: Station[] = [
-  {
-    id: "STN-101",
-    name: "Central Metro Hub",
-    district: "Central Business District",
-    address: "124 Market St, Downtown",
-    lat: 1.290270,
-    lng: 103.851959,
-    connector: "CCS2",
-    powerKw: 150,
-    pricePerKwh: 0.28,
-    status: "Available",
-    lastUpdated: "Just now",
-    reportsCount: { working: 14, faulty: 0 },
-  },
-  {
-    id: "STN-102",
-    name: "Northside Express Charger",
-    district: "North District",
-    address: "45 Pine Hill Road",
-    lat: 1.352083,
-    lng: 103.819836,
-    connector: "CCS2",
-    powerKw: 300,
-    pricePerKwh: 0.35,
-    status: "Charging",
-    lastUpdated: "2 mins ago",
-    reportsCount: { working: 22, faulty: 1 },
-  },
-  {
-    id: "STN-103",
-    name: "Southpoint Mall Station",
-    district: "South District",
-    address: "88 Ocean Drive",
-    lat: 1.264360,
-    lng: 103.822360,
-    connector: "Type 2",
-    powerKw: 22,
-    pricePerKwh: 0.20,
-    status: "Available",
-    lastUpdated: "5 mins ago",
-    reportsCount: { working: 8, faulty: 0 },
-  },
-  {
-    id: "STN-104",
-    name: "Industrial Park Gate 3",
-    district: "West Industrial Zone",
-    address: "10 Logistics Way",
-    lat: 1.332900,
-    lng: 103.743600,
-    connector: "CHAdeMO",
-    powerKw: 50,
-    pricePerKwh: 0.30,
-    status: "Faulty",
-    lastUpdated: "12 mins ago",
-    reportsCount: { working: 2, faulty: 5 },
-  },
-  {
-    id: "STN-105",
-    name: "Coastal Marina Bay",
-    district: "East Coastal Corridor",
-    address: "500 Harbor Boulevard",
-    lat: 1.300000,
-    lng: 103.870000,
-    connector: "Tesla Supercharger",
-    powerKw: 250,
-    pricePerKwh: 0.32,
-    status: "Available",
-    lastUpdated: "1 min ago",
-    reportsCount: { working: 19, faulty: 0 },
-  },
-  {
-    id: "STN-106",
-    name: "Tech Park Station B",
-    district: "West Industrial Zone",
-    address: "14 Innovation Avenue",
-    lat: 1.340000,
-    lng: 103.750000,
-    connector: "Type 2",
-    powerKw: 50,
-    pricePerKwh: 0.25,
-    status: "Offline",
-    lastUpdated: "1 hour ago",
-    reportsCount: { working: 5, faulty: 3 },
-  },
-  {
-    id: "STN-107",
-    name: "North Valley Supercharger",
-    district: "North District",
-    address: "302 High Valley Road",
-    lat: 1.380000,
-    lng: 103.830000,
-    connector: "CCS2",
-    powerKw: 200,
-    pricePerKwh: 0.30,
-    status: "Available",
-    lastUpdated: "Just now",
-    reportsCount: { working: 11, faulty: 0 },
-  },
-];
 
 // Haversine distance between two coordinates, in km.
 function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -224,18 +104,7 @@ function detectDistrictFromText(text: string): string | null {
 }
 
 export default function EvChargingControlPage() {
-  const [stations, setStations] = useState<Station[]>(INITIAL_STATIONS);
-  const [tickets, setTickets] = useState<Ticket[]>([
-    {
-      id: "TICK-801",
-      stationId: "STN-104",
-      stationName: "Industrial Park Gate 3",
-      issue: "Status set to Faulty by operator (Communication error)",
-      source: "Auto (Fault Status)",
-      status: "Open",
-      time: "12 mins ago",
-    },
-  ]);
+  const { stations, tickets } = useEvStore();
   const [selectedDistrict, setSelectedDistrict] = useState<string>("All Districts");
   const [selectedConnector, setSelectedConnector] = useState<Connector>("CCS2");
 
@@ -509,65 +378,32 @@ export default function EvChargingControlPage() {
     }
   }
 
-  // Change station state dynamically.
-  function handleStatusChange(stationId: string, newStatus: Station["status"]) {
-    const target = stations.find((s) => s.id === stationId);
-    if (!target) return;
-
-    const oldStatus = target.status;
-    setStations((prev) =>
-      prev.map((s) =>
-        s.id === stationId ? { ...s, status: newStatus, lastUpdated: "Just now" } : s
-      )
-    );
-
-    setBannerMessage(
-      `Station '${target.name}' (${target.district}) status updated from ${oldStatus} to ${newStatus}.`
-    );
-
-    if ((newStatus === "Faulty" || newStatus === "Offline") && oldStatus !== newStatus) {
-      const newTicket: Ticket = {
-        id: `TICK-${Math.floor(100 + Math.random() * 900)}`,
-        stationId: target.id,
-        stationName: target.name,
-        issue: `Station in ${target.district} marked as ${newStatus} by operator control panel.`,
-        source: "Auto (Fault Status)",
-        status: "Open",
-        time: "Just now",
-      };
-      setTickets((prev) => [newTicket, ...prev]);
-    }
-  }
-
-  // Handle driver report.
+  // Driver feedback — anyone can report; status changes are maintenance-only.
   function handleDriverReport(stationId: string, worked: boolean) {
-    setStations((prev) =>
-      prev.map((s) => {
-        if (s.id !== stationId) return s;
-        const workingCount = s.reportsCount.working + (worked ? 1 : 0);
-        const faultyCount = s.reportsCount.faulty + (!worked ? 1 : 0);
+    const before = stations.find((s) => s.id === stationId);
+    if (!before) return;
 
-        let updatedStatus = s.status;
-        if (!worked && faultyCount >= 3 && s.status === "Available") {
-          updatedStatus = "Faulty";
-        }
-        return {
-          ...s,
-          status: updatedStatus,
-          reportsCount: { working: workingCount, faulty: faultyCount },
-          lastUpdated: "Just now",
-        };
-      })
-    );
-    const st = stations.find((s) => s.id === stationId);
-    setBannerMessage(
-      `Driver report recorded for '${st?.name}' (${st?.district}): ${worked ? "Worked 🟢" : "Not Working 🔴"}`
-    );
-  }
+    reportStation(stationId, worked);
 
-  function handleTicketStatus(ticketId: string, status: Ticket["status"]) {
-    setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, status } : t)));
-    setBannerMessage(`Ticket ${ticketId} updated to ${status}.`);
+    const nextFaulty = before.reportsCount.faulty + (worked ? 0 : 1);
+    const crossesThreshold =
+      !worked &&
+      nextFaulty === BROKEN_REPORT_THRESHOLD &&
+      (before.status === "Available" || before.status === "Charging");
+
+    if (crossesThreshold) {
+      setBannerMessage(
+        `'${before.name}' reached ${BROKEN_REPORT_THRESHOLD} broken reports → marked Faulty and a repair ticket was opened.`
+      );
+    } else if (!worked) {
+      setBannerMessage(
+        `Driver report recorded for '${before.name}' (${before.district}): Not Working 🔴 — ${Math.min(nextFaulty, BROKEN_REPORT_THRESHOLD)}/${BROKEN_REPORT_THRESHOLD} broken reports.`
+      );
+    } else {
+      setBannerMessage(
+        `Driver report recorded for '${before.name}' (${before.district}): Worked 🟢`
+      );
+    }
   }
 
   // Zia Agent chat logic.
@@ -836,7 +672,9 @@ export default function EvChargingControlPage() {
                   Stations List ({filteredStations.length})
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Sorted by distance from your GPS position. Click buttons to change states.
+                  Sorted by distance from your GPS position. Report a charger as worked or broken —{" "}
+                  {BROKEN_REPORT_THRESHOLD} broken reports flag it as Faulty. Station states are
+                  managed by the maintenance team.
                 </p>
               </div>
 
@@ -947,35 +785,16 @@ export default function EvChargingControlPage() {
                       <div>
                         <span className="text-slate-500 block text-[10px]">REPORTS</span>
                         <span className="text-slate-300">
-                          🟢 {st.reportsCount.working} | 🔴 {st.reportsCount.faulty}
+                          🟢 {st.reportsCount.working} | 🔴 {st.reportsCount.faulty}/
+                          {BROKEN_REPORT_THRESHOLD}
                         </span>
                       </div>
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-1.5 text-xs flex-wrap">
-                        <span className="text-slate-400 text-[11px] mr-1">State:</span>
-                        {(["Available", "Charging", "Faulty", "Offline"] as const).map((stOpt) => (
-                          <button
-                            key={stOpt}
-                            type="button"
-                            onClick={() => handleStatusChange(st.id, stOpt)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
-                              st.status === stOpt
-                                ? stOpt === "Available"
-                                  ? "bg-emerald-600 text-white shadow-md"
-                                  : stOpt === "Charging"
-                                  ? "bg-cyan-600 text-white shadow-md"
-                                  : stOpt === "Faulty"
-                                  ? "bg-rose-600 text-white shadow-md"
-                                  : "bg-slate-700 text-white shadow-md"
-                                : "bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800"
-                            }`}
-                          >
-                            {stOpt}
-                          </button>
-                        ))}
-                      </div>
+                      <span className="text-[11px] text-slate-500">
+                        State managed by maintenance team
+                      </span>
 
                       <div className="flex items-center gap-2">
                         <span className="text-slate-400 text-[10px]">Feedback:</span>
@@ -991,7 +810,7 @@ export default function EvChargingControlPage() {
                           onClick={() => handleDriverReport(st.id, false)}
                           className="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-[10px] border border-rose-500/30"
                         >
-                          👎 Broken
+                          👎 Broken ({st.reportsCount.faulty}/{BROKEN_REPORT_THRESHOLD})
                         </button>
                       </div>
                     </div>
@@ -1088,13 +907,13 @@ export default function EvChargingControlPage() {
                     Repair Tickets ({tickets.length})
                   </h3>
                 </div>
-                <span className="text-xs font-mono text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30">
-                  {tickets.filter((t) => t.status === "Open").length} Open Faults
+                <span className="text-xs font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
+                  Read-only
                 </span>
               </div>
 
               {tickets.length === 0 ? (
-                <p className="text-xs text-slate-500">No active tickets.</p>
+                <p className="text-xs text-slate-500">No repair tickets yet.</p>
               ) : (
                 <div className="space-y-3 max-h-[280px] overflow-y-auto pr-1">
                   {tickets.map((t) => (
@@ -1123,30 +942,16 @@ export default function EvChargingControlPage() {
                         </span>
                         <span>{t.time}</span>
                       </div>
-                      {t.status !== "Resolved" && (
-                        <div className="flex gap-2 pt-1">
-                          {t.status === "Open" && (
-                            <button
-                              type="button"
-                              onClick={() => handleTicketStatus(t.id, "In Progress")}
-                              className="px-2 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-[10px] border border-amber-500/30"
-                            >
-                              Start repair
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleTicketStatus(t.id, "Resolved")}
-                            className="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] border border-emerald-500/30"
-                          >
-                            Mark resolved
-                          </button>
-                        </div>
-                      )}
                     </div>
                   ))}
                 </div>
               )}
+
+              <p className="text-[10px] text-slate-500 leading-relaxed">
+                Tickets are opened automatically when a station is marked Faulty/Offline or reaches{" "}
+                {BROKEN_REPORT_THRESHOLD} broken driver reports. Only the maintenance team can
+                update ticket or station states.
+              </p>
             </div>
           </div>
         </div>
@@ -1155,7 +960,10 @@ export default function EvChargingControlPage() {
       <footer className="border-t border-slate-900 py-6 text-center text-xs text-slate-500">
         EV Charging Station Finder &amp; Zia Agent • Zoho Developer Community Hackathon 2026
         <br />
-        Live GPS by browser Geolocation • Map tiles © Esri
+        Live GPS by browser Geolocation • Map tiles © Esri •{" "}
+        <Link href="/maintenance" className="underline hover:text-slate-300">
+          Maintenance console
+        </Link>
       </footer>
     </div>
   );

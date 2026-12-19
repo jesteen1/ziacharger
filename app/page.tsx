@@ -9,7 +9,7 @@ const FEATURES = [
   {
     icon: "⚡",
     title: "True station status",
-    text: "Available, Charging, Faulty or Offline — shown live on the map pins, in popups and throughout the station list.",
+    text: "Available, Charging, Faulty or Offline — set only by the maintenance team, and shown live on map pins, popups and the station list.",
   },
   {
     icon: "🤖",
@@ -24,7 +24,7 @@ const FEATURES = [
   {
     icon: "👍",
     title: "Driver feedback",
-    text: "Drivers mark stations as Worked or Broken. Three recent negative reports automatically flag a station as Faulty.",
+    text: "Drivers mark stations as Worked or Broken. Ten broken reports automatically flag a station as Faulty and open a repair ticket.",
   },
   {
     icon: "🎫",
@@ -52,12 +52,12 @@ const STEPS = [
   {
     number: "04",
     title: "Station fails mid-route?",
-    text: "Change its status or report it broken — the agent immediately reroutes you to the next available charger.",
+    text: "Report it broken — 10 broken reports (or the maintenance team) mark it Faulty, and the agent reroutes you to the next available charger.",
   },
   {
     number: "05",
     title: "Operator gets a ticket",
-    text: "Fault reports open an automatic repair ticket and Cliq alert so the station is fixed before the next driver arrives.",
+    text: "Fault reports and 10 broken reports open a repair ticket in the maintenance console, so the station is fixed before the next driver arrives.",
   },
 ];
 
@@ -127,6 +127,9 @@ export default function HomePage() {
             <a href="#statuses" className="hover:text-white transition-colors">
               Live status
             </a>
+            <Link href="/maintenance" className="hover:text-white transition-colors">
+              Maintenance
+            </Link>
           </nav>
 
           <Link
@@ -301,7 +304,12 @@ export default function HomePage() {
 
       <footer className="border-t border-slate-900 py-8">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <span>EV Charger Station Finder &amp; Zia Agent • Zoho Developer Community Hackathon 2026</span>
+          <span>
+            EV Charger Station Finder &amp; Zia Agent • Zoho Developer Community Hackathon 2026 ·{" "}
+            <Link href="/maintenance" className="underline hover:text-slate-300">
+              Maintenance console
+            </Link>
+          </span>
           <div className="flex flex-wrap items-center justify-center gap-2">
             {STACK.map((t) => (
               <span
