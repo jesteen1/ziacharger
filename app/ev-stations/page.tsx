@@ -1,0 +1,1162 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import "leaflet/dist/leaflet.css";
+import {
+  clearWatch,
+  getGpsPermissionState,
+  isGeolocationSupported,
+  startGpsTracking,
+  type GpsPermissionState,
+} from "@/api/gpstracker";
+import type {
+  Circle as LeafletCircle,
+  LayerGroup,
+  Map as LeafletMap,
+  Marker as LeafletMarker,
+} from "leaflet";
+
+type Connector = "CCS2" | "Type 2" | "CHAdeMO" | "Tesla Supercharger";
+
+interface Station {
+  id: string;
+  name: string;
+  district: string;
+  address: string;
+  lat: number;
+  lng: number;
+  connector: Connector;
+  powerKw: number;
+  pricePerKwh: number;
+  status: "Available" | "Charging" | "Faulty" | "Offline";
+  lastUpdated: string;
+  reportsCount: { working: number; faulty: number };
+}
+
+interface GeoStation extends Station {
+  distanceKm: number;
+}
+
+interface Ticket {
+  id: string;
+  stationId: string;
+  stationName: string;
+  issue: string;
+  source: "Auto (Fault Status)" | "Driver Report";
+  status: "Open" | "In Progress" | "Resolved";
+  time: string;
+}
+
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  recommendedStationId?: string;
+}
+
+type LeafletModule = typeof import("leaflet");
+
+const CONNECTORS: Connector[] = ["CCS2", "Type 2", "CHAdeMO", "Tesla Supercharger"];
+
+const DISTRICTS = [
+  "All Districts",
+  "Central Business District",
+  "North District",
+  "South District",
+  "West Industrial Zone",
+  "East Coastal Corridor",
+];
+
+// Default simulated position (Singapore) used before the user allows GPS.
+const DEFAULT_LAT = 1.295;
+const DEFAULT_LNG = 103.845;
+const DEFAULT_ACCURACY_M = 80;
+
+const STATUS_COLORS: Record<Station["status"], string> = {
+  Available: "#10b981",
+  Charging: "#06b6d4",
+  Faulty: "#f43f5e",
+  Offline: "#64748b",
+};
+
+const STATUS_BADGES: Record<Station["status"], { bg: string; color: string }> = {
+  Available: { bg: "#d1fae5", color: "#047857" },
+  Charging: { bg: "#cffafe", color: "#0e7490" },
+  Faulty: { bg: "#ffe4e6", color: "#be123c" },
+  Offline: { bg: "#e2e8f0", color: "#475569" },
+};
+
+const INITIAL_STATIONS: Station[] = [
+  {
+    id: "STN-101",
+    name: "Central Metro Hub",
+    district: "Central Business District",
+    address: "124 Market St, Downtown",
+    lat: 1.290270,
+    lng: 103.851959,
+    connector: "CCS2",
+    powerKw: 150,
+    pricePerKwh: 0.28,
+    status: "Available",
+    lastUpdated: "Just now",
+    reportsCount: { working: 14, faulty: 0 },
+  },
+  {
+    id: "STN-102",
+    name: "Northside Express Charger",
+    district: "North District",
+    address: "45 Pine Hill Road",
+    lat: 1.352083,
+    lng: 103.819836,
+    connector: "CCS2",
+    powerKw: 300,
+    pricePerKwh: 0.35,
+    status: "Charging",
+    lastUpdated: "2 mins ago",
+    reportsCount: { working: 22, faulty: 1 },
+  },
+  {
+    id: "STN-103",
+    name: "Southpoint Mall Station",
+    district: "South District",
+    address: "88 Ocean Drive",
+    lat: 1.264360,
+    lng: 103.822360,
+    connector: "Type 2",
+    powerKw: 22,
+    pricePerKwh: 0.20,
+    status: "Available",
+    lastUpdated: "5 mins ago",
+    reportsCount: { working: 8, faulty: 0 },
+  },
+  {
+    id: "STN-104",
+    name: "Industrial Park Gate 3",
+    district: "West Industrial Zone",
+    address: "10 Logistics Way",
+    lat: 1.332900,
+    lng: 103.743600,
+    connector: "CHAdeMO",
+    powerKw: 50,
+    pricePerKwh: 0.30,
+    status: "Faulty",
+    lastUpdated: "12 mins ago",
+    reportsCount: { working: 2, faulty: 5 },
+  },
+  {
+    id: "STN-105",
+    name: "Coastal Marina Bay",
+    district: "East Coastal Corridor",
+    address: "500 Harbor Boulevard",
+    lat: 1.300000,
+    lng: 103.870000,
+    connector: "Tesla Supercharger",
+    powerKw: 250,
+    pricePerKwh: 0.32,
+    status: "Available",
+    lastUpdated: "1 min ago",
+    reportsCount: { working: 19, faulty: 0 },
+  },
+  {
+    id: "STN-106",
+    name: "Tech Park Station B",
+    district: "West Industrial Zone",
+    address: "14 Innovation Avenue",
+    lat: 1.340000,
+    lng: 103.750000,
+    connector: "Type 2",
+    powerKw: 50,
+    pricePerKwh: 0.25,
+    status: "Offline",
+    lastUpdated: "1 hour ago",
+    reportsCount: { working: 5, faulty: 3 },
+  },
+  {
+    id: "STN-107",
+    name: "North Valley Supercharger",
+    district: "North District",
+    address: "302 High Valley Road",
+    lat: 1.380000,
+    lng: 103.830000,
+    connector: "CCS2",
+    powerKw: 200,
+    pricePerKwh: 0.30,
+    status: "Available",
+    lastUpdated: "Just now",
+    reportsCount: { working: 11, faulty: 0 },
+  },
+];
+
+// Haversine distance between two coordinates, in km.
+function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Number((R * c).toFixed(1));
+}
+
+function detectConnectorFromText(text: string): Connector | null {
+  const t = text.toLowerCase();
+  if (t.includes("tesla") || t.includes("supercharger")) return "Tesla Supercharger";
+  if (t.includes("chademo")) return "CHAdeMO";
+  if (t.includes("type 2") || t.includes("type2")) return "Type 2";
+  if (t.includes("ccs")) return "CCS2";
+  return null;
+}
+
+function detectDistrictFromText(text: string): string | null {
+  const t = text.toLowerCase();
+  if (t.includes("central")) return "Central Business District";
+  if (t.includes("north")) return "North District";
+  if (t.includes("south")) return "South District";
+  if (t.includes("west") || t.includes("industrial")) return "West Industrial Zone";
+  if (t.includes("east") || t.includes("coastal") || t.includes("marina")) {
+    return "East Coastal Corridor";
+  }
+  return null;
+}
+
+export default function EvChargingControlPage() {
+  const [stations, setStations] = useState<Station[]>(INITIAL_STATIONS);
+  const [tickets, setTickets] = useState<Ticket[]>([
+    {
+      id: "TICK-801",
+      stationId: "STN-104",
+      stationName: "Industrial Park Gate 3",
+      issue: "Status set to Faulty by operator (Communication error)",
+      source: "Auto (Fault Status)",
+      status: "Open",
+      time: "12 mins ago",
+    },
+  ]);
+  const [selectedDistrict, setSelectedDistrict] = useState<string>("All Districts");
+  const [selectedConnector, setSelectedConnector] = useState<Connector>("CCS2");
+
+  // GPS state — starts with a simulated position until the browser grants access.
+  const [driverLat, setDriverLat] = useState<number>(DEFAULT_LAT);
+  const [driverLng, setDriverLng] = useState<number>(DEFAULT_LNG);
+  const [accuracy, setAccuracy] = useState<number>(DEFAULT_ACCURACY_M);
+  const [gpsTracking, setGpsTracking] = useState<boolean>(false);
+  const [gpsBusy, setGpsBusy] = useState<boolean>(false);
+  const [usingRealGps, setUsingRealGps] = useState<boolean>(false);
+  const [gpsPermission, setGpsPermission] = useState<GpsPermissionState>("unknown");
+  const [gpsStatus, setGpsStatus] = useState<string>("GPS ready — click Enable Live GPS");
+
+  const [chatInput, setChatInput] = useState("");
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
+    {
+      role: "assistant",
+      content:
+        "Hello! I'm your Zia EV Assistant. Enable live GPS (or use the simulated location), pick a connector, and I'll find the nearest working charger for you.",
+    },
+  ]);
+  const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+
+  // Leaflet map instances
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<LeafletMap | null>(null);
+  const leafletRef = useRef<LeafletModule | null>(null);
+  const stationLayerRef = useRef<LayerGroup | null>(null);
+  const driverMarkerRef = useRef<LeafletMarker | null>(null);
+  const accuracyCircleRef = useRef<LeafletCircle | null>(null);
+  const gpsWatchRef = useRef<number | null>(null);
+  const hasFittedRef = useRef<boolean>(false);
+  const [mapReady, setMapReady] = useState<boolean>(false);
+
+  // Check the browser's current location-permission state on mount.
+  useEffect(() => {
+    let active = true;
+
+    async function checkPermission() {
+      if (!isGeolocationSupported()) {
+        if (active) {
+          setGpsPermission("unsupported");
+          setGpsStatus("Geolocation not supported — using simulated position");
+        }
+        return;
+      }
+      const permission = await getGpsPermissionState();
+      if (!active) return;
+      setGpsPermission(permission);
+      if (permission === "denied") {
+        setGpsStatus("Location permission blocked — using simulated position");
+      } else if (permission === "granted") {
+        setGpsStatus("Location permission granted — click Enable Live GPS");
+      } else {
+        setGpsStatus("GPS ready — click Enable Live GPS to allow location access");
+      }
+    }
+
+    void checkPermission();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Stop watching GPS when leaving the page.
+  useEffect(() => {
+    return () => {
+      clearWatch(gpsWatchRef.current);
+      gpsWatchRef.current = null;
+    };
+  }, []);
+
+  // Initialise the Leaflet map (Google-style Voyager tiles, no API key needed).
+  useEffect(() => {
+    let cancelled = false;
+
+    async function initMap() {
+      const container = mapContainerRef.current;
+      if (!container || mapRef.current) return;
+
+      const L = (await import("leaflet")).default;
+      if (cancelled || !mapContainerRef.current) return;
+
+      const map = L.map(container, {
+        center: [DEFAULT_LAT, DEFAULT_LNG],
+        zoom: 12,
+        zoomControl: false,
+        attributionControl: true,
+      });
+
+      L.control.zoom({ position: "bottomright" }).addTo(map);
+      L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxZoom: 19,
+          attribution:
+            "Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, TomTom",
+        }
+      ).addTo(map);
+
+      leafletRef.current = L;
+      mapRef.current = map;
+      stationLayerRef.current = L.layerGroup().addTo(map);
+      setMapReady(true);
+    }
+
+    initMap().catch((err: unknown) => {
+      console.error("Map failed to initialise:", err);
+      setBannerMessage("Map tiles could not load — check your internet connection.");
+    });
+
+    return () => {
+      cancelled = true;
+      if (mapRef.current) mapRef.current.remove();
+      mapRef.current = null;
+      leafletRef.current = null;
+      stationLayerRef.current = null;
+      driverMarkerRef.current = null;
+      accuracyCircleRef.current = null;
+      setMapReady(false);
+    };
+  }, []);
+
+  // Driver position marker + accuracy circle on the map.
+  useEffect(() => {
+    if (!mapReady || !leafletRef.current || !mapRef.current) return;
+    const L = leafletRef.current;
+    const map = mapRef.current;
+
+    if (!driverMarkerRef.current) {
+      const icon = L.divIcon({
+        className: "ev-gps-icon",
+        html: '<div class="ev-gps-dot"><span></span></div>',
+        iconSize: [22, 22],
+        iconAnchor: [11, 11],
+      });
+      driverMarkerRef.current = L.marker([driverLat, driverLng], {
+        icon,
+        interactive: false,
+        zIndexOffset: 1000,
+      }).addTo(map);
+      accuracyCircleRef.current = L.circle([driverLat, driverLng], {
+        radius: Math.max(accuracy, 60),
+        color: "#6366f1",
+        weight: 1.5,
+        fillColor: "#6366f1",
+        fillOpacity: 0.12,
+      }).addTo(map);
+    } else {
+      driverMarkerRef.current.setLatLng([driverLat, driverLng]);
+      accuracyCircleRef.current?.setLatLng([driverLat, driverLng]).setRadius(Math.max(accuracy, 60));
+    }
+  }, [mapReady, driverLat, driverLng, accuracy]);
+
+  // Stations with distance calculated from the driver's position.
+  const stationsWithDistance: GeoStation[] = stations
+    .map((s) => ({
+      ...s,
+      distanceKm: calculateDistanceKm(driverLat, driverLng, s.lat, s.lng),
+    }))
+    .sort((a, b) => a.distanceKm - b.distanceKm);
+
+  const filteredStations = stationsWithDistance.filter(
+    (s) => selectedDistrict === "All Districts" || s.district === selectedDistrict
+  );
+
+  // Re-draw station pins whenever the visible list or a status changes.
+  const stationSignature = filteredStations
+    .map((s) => `${s.id}:${s.status}:${s.distanceKm}`)
+    .join("|");
+
+  useEffect(() => {
+    if (!mapReady || !leafletRef.current || !stationLayerRef.current) return;
+    const L = leafletRef.current;
+    const layer = stationLayerRef.current;
+    layer.clearLayers();
+
+    filteredStations.forEach((st) => {
+      const color = STATUS_COLORS[st.status];
+      const badge = STATUS_BADGES[st.status];
+      const icon = L.divIcon({
+        className: "",
+        html: `<div class="ev-pin" style="--pin:${color}">⚡</div>`,
+        iconSize: [30, 38],
+        iconAnchor: [15, 36],
+        popupAnchor: [0, -34],
+      });
+
+      L.marker([st.lat, st.lng], { icon })
+        .bindPopup(
+          `<div class="ev-popup">
+            <span class="ev-popup-badge" style="background:${badge.bg};color:${badge.color}">${st.status}</span>
+            <h4>${st.name}</h4>
+            <div class="ev-popup-meta">
+              📍 ${st.address}, ${st.district}<br/>
+              🔌 ${st.connector} · ${st.powerKw} kW<br/>
+              💰 $${st.pricePerKwh}/kWh · 📏 ${st.distanceKm} km away
+            </div>
+          </div>`
+        )
+        .addTo(layer);
+    });
+
+    if (!hasFittedRef.current && filteredStations.length > 0 && mapRef.current) {
+      hasFittedRef.current = true;
+      mapRef.current.fitBounds(
+        filteredStations.map((s) => [s.lat, s.lng] as [number, number]),
+        { padding: [56, 56] }
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, stationSignature]);
+
+  function recenterMap() {
+    mapRef.current?.flyTo([driverLat, driverLng], 12, { duration: 0.8 });
+  }
+
+  async function handleGpsToggle() {
+    if (gpsTracking) {
+      clearWatch(gpsWatchRef.current);
+      gpsWatchRef.current = null;
+      setGpsTracking(false);
+      setGpsStatus("GPS paused — using last known coordinates");
+      return;
+    }
+
+    setGpsBusy(true);
+    setGpsStatus("Requesting location permission…");
+
+    try {
+      const first: { value: [number, number] | null } = { value: null };
+
+      const { watchId } = await startGpsTracking(
+        (pos) => {
+          first.value = [pos.lat, pos.lng];
+          setDriverLat(pos.lat);
+          setDriverLng(pos.lng);
+          setAccuracy(pos.accuracy || 0);
+          setUsingRealGps(true);
+          setGpsStatus(`GPS active · ±${Math.round(pos.accuracy || 0)} m accuracy`);
+        },
+        (err) => {
+          if (err.code === 1) {
+            gpsWatchRef.current = null;
+            setGpsTracking(false);
+            setGpsPermission("denied");
+            setGpsStatus(err.message);
+            setBannerMessage(err.message);
+          } else {
+            setGpsStatus(`GPS error: ${err.message}`);
+          }
+        }
+      );
+
+      gpsWatchRef.current = watchId;
+      setGpsTracking(true);
+      setGpsPermission("granted");
+      setBannerMessage("Live GPS connected — stations are sorted by your real distance.");
+      if (first.value) {
+        const points: [number, number][] = stations.map((s) => [s.lat, s.lng]);
+        points.push(first.value);
+        mapRef.current?.flyToBounds(points, { padding: [56, 56], maxZoom: 13 });
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Unable to read your location.";
+      setGpsStatus(message);
+      setGpsPermission(await getGpsPermissionState());
+      setBannerMessage(`GPS: ${message}`);
+    } finally {
+      setGpsBusy(false);
+    }
+  }
+
+  // Change station state dynamically.
+  function handleStatusChange(stationId: string, newStatus: Station["status"]) {
+    const target = stations.find((s) => s.id === stationId);
+    if (!target) return;
+
+    const oldStatus = target.status;
+    setStations((prev) =>
+      prev.map((s) =>
+        s.id === stationId ? { ...s, status: newStatus, lastUpdated: "Just now" } : s
+      )
+    );
+
+    setBannerMessage(
+      `Station '${target.name}' (${target.district}) status updated from ${oldStatus} to ${newStatus}.`
+    );
+
+    if ((newStatus === "Faulty" || newStatus === "Offline") && oldStatus !== newStatus) {
+      const newTicket: Ticket = {
+        id: `TICK-${Math.floor(100 + Math.random() * 900)}`,
+        stationId: target.id,
+        stationName: target.name,
+        issue: `Station in ${target.district} marked as ${newStatus} by operator control panel.`,
+        source: "Auto (Fault Status)",
+        status: "Open",
+        time: "Just now",
+      };
+      setTickets((prev) => [newTicket, ...prev]);
+    }
+  }
+
+  // Handle driver report.
+  function handleDriverReport(stationId: string, worked: boolean) {
+    setStations((prev) =>
+      prev.map((s) => {
+        if (s.id !== stationId) return s;
+        const workingCount = s.reportsCount.working + (worked ? 1 : 0);
+        const faultyCount = s.reportsCount.faulty + (!worked ? 1 : 0);
+
+        let updatedStatus = s.status;
+        if (!worked && faultyCount >= 3 && s.status === "Available") {
+          updatedStatus = "Faulty";
+        }
+        return {
+          ...s,
+          status: updatedStatus,
+          reportsCount: { working: workingCount, faulty: faultyCount },
+          lastUpdated: "Just now",
+        };
+      })
+    );
+    const st = stations.find((s) => s.id === stationId);
+    setBannerMessage(
+      `Driver report recorded for '${st?.name}' (${st?.district}): ${worked ? "Worked 🟢" : "Not Working 🔴"}`
+    );
+  }
+
+  function handleTicketStatus(ticketId: string, status: Ticket["status"]) {
+    setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, status } : t)));
+    setBannerMessage(`Ticket ${ticketId} updated to ${status}.`);
+  }
+
+  // Zia Agent chat logic.
+  function sendAgentMessage(rawText: string) {
+    const userText = rawText.trim();
+    if (!userText) return;
+
+    setChatInput("");
+    setChatMessages((prev) => [...prev, { role: "user", content: userText }]);
+
+    const connector = detectConnectorFromText(userText) ?? selectedConnector;
+    const district = detectDistrictFromText(userText) ?? selectedDistrict;
+    const inDistrict = (s: GeoStation) =>
+      district === "All Districts" || s.district === district;
+
+    const availableWorking = stationsWithDistance.filter(
+      (s) => inDistrict(s) && s.connector === connector && s.status === "Available"
+    );
+    const anyWorking = stationsWithDistance.filter(
+      (s) =>
+        inDistrict(s) &&
+        s.connector === connector &&
+        (s.status === "Available" || s.status === "Charging")
+    );
+    const faultyStations = stationsWithDistance.filter(
+      (s) =>
+        inDistrict(s) &&
+        s.connector === connector &&
+        (s.status === "Faulty" || s.status === "Offline")
+    );
+
+    setTimeout(() => {
+      const lower = userText.toLowerCase();
+      const askingAboutFaults = /(faulty|broken|offline|down|ticket)/.test(lower);
+
+      if (askingAboutFaults && faultyStations.length > 0) {
+        const lines = faultyStations
+          .slice(0, 3)
+          .map((s) => `🔴 ${s.name} (${s.district}) — ${s.status}`)
+          .join("\n");
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: `Operator alerts for ${connector} in ${district}:\n\n${lines}\n\nRepair tickets are already created in Zoho Desk / Cliq.`,
+          },
+        ]);
+        return;
+      }
+
+      if (availableWorking.length > 0) {
+        const best = availableWorking[0];
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: `🚗 [${usingRealGps ? "GPS Tracked" : "Position Approx."}] Nearest working & available station in ${best.district} matching ${connector}:\n\n📍 ${best.name} (${best.address})\n📏 Distance: ${best.distanceKm} km from your location\n⚡ Power: ${best.powerKw} kW | 💰 Price: $${best.pricePerKwh}/kWh\n🟢 Status: Verified Working & Free\n\nNavigation route dispatched! Drive safely.`,
+            recommendedStationId: best.id,
+          },
+        ]);
+      } else if (anyWorking.length > 0) {
+        const best = anyWorking[0];
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: `⚠️ No fully free chargers for ${connector} right now, but here is the closest active station (${best.distanceKm} km away):\n\n📍 ${best.name} (${best.district}) — ${best.status}`,
+            recommendedStationId: best.id,
+          },
+        ]);
+      } else {
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: `❌ Warning: All ${connector} stations in ${district} are currently Faulty or Offline! Operator tickets have been raised automatically.`,
+          },
+        ]);
+      }
+    }, 400);
+  }
+
+  function handleSendMessage(e: React.FormEvent) {
+    e.preventDefault();
+    sendAgentMessage(chatInput);
+  }
+
+  const permissionLabel =
+    gpsPermission === "granted"
+      ? "Location allowed"
+      : gpsPermission === "denied"
+      ? "Location blocked"
+      : gpsPermission === "unsupported"
+      ? "GPS unsupported"
+      : "Location not enabled";
+
+  const permissionClass =
+    gpsPermission === "granted"
+      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+      : gpsPermission === "denied"
+      ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+      : "bg-amber-500/10 border-amber-500/30 text-amber-300";
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      {/* Header */}
+      <header className="border-b border-slate-800 bg-slate-950/95 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="flex items-center gap-2" title="Back to home">
+              <div className="h-8 w-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-600/30">
+                ⚡
+              </div>
+              <span className="font-semibold text-white tracking-tight">
+                EV Station Map &amp; GPS Tracker
+              </span>
+            </Link>
+            <span className="hidden lg:inline-block text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 font-mono text-emerald-300">
+              Live Map &amp; GPS
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs">
+            <span
+              className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono ${permissionClass}`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  gpsPermission === "granted"
+                    ? "bg-emerald-400"
+                    : gpsPermission === "denied"
+                    ? "bg-rose-400"
+                    : "bg-amber-400"
+                }`}
+              />
+              {permissionLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                void handleGpsToggle();
+              }}
+              disabled={gpsBusy}
+              aria-label={gpsTracking ? "Stop live GPS tracking" : "Enable live GPS tracking"}
+              className={`px-3 py-1.5 rounded-lg border font-medium flex items-center gap-1.5 transition-colors disabled:opacity-60 ${
+                gpsTracking
+                  ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
+                  : "bg-slate-900 border-slate-800 text-slate-300 hover:border-indigo-500/50"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  gpsTracking ? "bg-emerald-400 animate-pulse" : "bg-slate-500"
+                }`}
+              />
+              <span className="sm:hidden">
+                {gpsBusy ? "Locating…" : gpsTracking ? "GPS On" : "Enable GPS"}
+              </span>
+              <span className="hidden sm:inline">
+                {gpsBusy ? "Locating…" : gpsTracking ? "GPS Tracking Active" : "Enable Live GPS"}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8 flex-1">
+        {bannerMessage && (
+          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between">
+            <span>⚡ {bannerMessage}</span>
+            <button
+              type="button"
+              onClick={() => setBannerMessage(null)}
+              className="text-slate-400 hover:text-white font-bold ml-4"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Live Map & GPS section */}
+        <section className="rounded-2xl bg-slate-900 border border-slate-800 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-xs font-mono uppercase text-indigo-400">
+                Live Map · Google-style view
+              </span>
+              <h2 className="text-lg font-semibold text-white mt-0.5">
+                Charging Station Network Map
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {usingRealGps ? "Live device GPS" : "Simulated position"} · {gpsStatus} · Your
+                coordinates: ({driverLat.toFixed(5)}, {driverLng.toFixed(5)}) · ±
+                {Math.round(accuracy)} m
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs font-mono">
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Available
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" /> Charging
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-rose-400" /> Faulty
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-slate-500" /> Offline
+              </span>
+            </div>
+          </div>
+
+          {/* Interactive Leaflet map */}
+          <div className="relative w-full h-[360px] sm:h-[430px] rounded-xl overflow-hidden border border-slate-800 bg-slate-200">
+            <div ref={mapContainerRef} className="absolute inset-0 z-0" />
+
+            <div className="absolute top-3 left-3 z-[1000] flex flex-col items-start gap-2 pointer-events-none">
+              <div className="px-3 py-1.5 rounded-full bg-white/95 text-slate-800 text-[11px] font-semibold shadow-md">
+                <span className="sm:hidden">📍 {filteredStations.length} stations</span>
+                <span className="hidden sm:inline">
+                  📍 {filteredStations.length} stations ·{" "}
+                  {usingRealGps ? "Live GPS position" : "Simulated position"}
+                </span>
+              </div>
+              {gpsTracking && (
+                <div className="px-3 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-mono shadow-md flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" /> GPS tracking
+                  active
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={recenterMap}
+              className="absolute top-3 right-3 z-[1000] px-3 py-1.5 rounded-lg bg-white/95 hover:bg-white text-slate-800 text-xs font-semibold shadow-md border border-slate-200"
+            >
+              ◎ My location
+            </button>
+          </div>
+
+          {!usingRealGps && (
+            <div
+              className={`p-3 rounded-xl border text-xs ${
+                gpsPermission === "denied"
+                  ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                  : "bg-amber-500/10 border-amber-500/30 text-amber-200"
+              }`}
+            >
+              {gpsPermission === "denied"
+                ? "Location access is blocked by your browser. Click the lock/site-settings icon in the address bar → Location → Allow, then press Enable Live GPS."
+                : gpsPermission === "unsupported"
+                ? "This browser does not support geolocation, so the map is showing a simulated position."
+                : "The map is using a simulated position. Press Enable Live GPS — your browser will ask for permission, then the map will centre on your real location."}
+            </div>
+          )}
+        </section>
+
+        {/* Stations & Agent Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* Left Column: Stations Control */}
+          <div className="lg:col-span-7 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xl font-bold text-white">
+                  Stations List ({filteredStations.length})
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Sorted by distance from your GPS position. Click buttons to change states.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedDistrict}
+                  onChange={(e) => setSelectedDistrict(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
+                >
+                  {DISTRICTS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={selectedConnector}
+                  onChange={(e) => setSelectedConnector(e.target.value as Connector)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
+                >
+                  {CONNECTORS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {filteredStations.map((st) => {
+                const isMatchingConnector = st.connector === selectedConnector;
+                return (
+                  <div
+                    key={st.id}
+                    className={`p-5 rounded-2xl bg-slate-900 border transition-all ${
+                      st.status === "Available"
+                        ? "border-emerald-500/40 shadow-lg shadow-emerald-500/5"
+                        : st.status === "Charging"
+                        ? "border-cyan-500/40"
+                        : st.status === "Faulty"
+                        ? "border-rose-500/50 bg-rose-950/10"
+                        : "border-slate-800 opacity-75"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-white text-base">{st.name}</span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                            {st.id}
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                            📍 {st.distanceKm} km away
+                          </span>
+                          {isMatchingConnector && (
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              ✓ matches {selectedConnector}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-400 mt-1">
+                          {st.address} •{" "}
+                          <strong className="text-indigo-300">{st.district}</strong>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`text-xs px-3 py-1 rounded-full font-semibold border flex items-center gap-1.5 ${
+                          st.status === "Available"
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                            : st.status === "Charging"
+                            ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-300"
+                            : st.status === "Faulty"
+                            ? "bg-rose-500/10 border-rose-500/30 text-rose-300 animate-pulse"
+                            : "bg-slate-800 border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            st.status === "Available"
+                              ? "bg-emerald-400"
+                              : st.status === "Charging"
+                              ? "bg-cyan-400"
+                              : st.status === "Faulty"
+                              ? "bg-rose-400"
+                              : "bg-slate-400"
+                          }`}
+                        />
+                        {st.status}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-800/80 text-xs font-mono">
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">CONNECTOR</span>
+                        <span className="text-slate-200 font-semibold">{st.connector}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">POWER</span>
+                        <span className="text-cyan-300 font-semibold">{st.powerKw} kW</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">PRICE</span>
+                        <span className="text-emerald-300 font-semibold">${st.pricePerKwh}/kWh</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">REPORTS</span>
+                        <span className="text-slate-300">
+                          🟢 {st.reportsCount.working} | 🔴 {st.reportsCount.faulty}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-1.5 text-xs flex-wrap">
+                        <span className="text-slate-400 text-[11px] mr-1">State:</span>
+                        {(["Available", "Charging", "Faulty", "Offline"] as const).map((stOpt) => (
+                          <button
+                            key={stOpt}
+                            type="button"
+                            onClick={() => handleStatusChange(st.id, stOpt)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
+                              st.status === stOpt
+                                ? stOpt === "Available"
+                                  ? "bg-emerald-600 text-white shadow-md"
+                                  : stOpt === "Charging"
+                                  ? "bg-cyan-600 text-white shadow-md"
+                                  : stOpt === "Faulty"
+                                  ? "bg-rose-600 text-white shadow-md"
+                                  : "bg-slate-700 text-white shadow-md"
+                                : "bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800"
+                            }`}
+                          >
+                            {stOpt}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-400 text-[10px]">Feedback:</span>
+                        <button
+                          type="button"
+                          onClick={() => handleDriverReport(st.id, true)}
+                          className="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] border border-emerald-500/30"
+                        >
+                          👍 Worked
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDriverReport(st.id, false)}
+                          className="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-[10px] border border-rose-500/30"
+                        >
+                          👎 Broken
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right Column: Agent & Tickets */}
+          <div className="lg:col-span-5 space-y-6">
+            <div className="rounded-2xl bg-slate-900 border border-slate-800 p-6 flex flex-col justify-between min-h-[420px]">
+              <div>
+                <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+                  <div>
+                    <span className="text-xs font-mono uppercase text-indigo-400">
+                      Zia Agent · GPS Rerouter
+                    </span>
+                    <h2 className="text-base font-semibold text-white mt-0.5">
+                      GPS-Tracked EV Assistant
+                    </h2>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    Online
+                  </span>
+                </div>
+
+                <div className="space-y-3 max-h-[260px] overflow-y-auto pr-1 text-xs">
+                  {chatMessages.map((msg, i) => (
+                    <div
+                      key={i}
+                      className={`p-3.5 rounded-xl leading-relaxed ${
+                        msg.role === "user"
+                          ? "bg-indigo-600/20 border border-indigo-500/30 text-indigo-100 ml-6"
+                          : "bg-slate-950 border border-slate-800 text-slate-200 mr-4"
+                      }`}
+                    >
+                      <div className="font-semibold text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                        {msg.role === "user" ? "EV Driver" : "Zia Agent ⚡"}
+                      </div>
+                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex flex-wrap gap-1.5 mt-4">
+                  {[
+                    "Nearest CCS2 charger",
+                    "Nearest Type 2 charger",
+                    "Any Tesla Supercharger nearby?",
+                    "Show faulty stations",
+                  ].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => sendAgentMessage(q)}
+                      className="px-2.5 py-1 rounded-full bg-slate-950 border border-slate-800 text-[10px] text-slate-300 hover:border-indigo-500/50 hover:text-indigo-300"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={handleSendMessage}
+                  className="mt-3 pt-3 border-t border-slate-800 flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder={`Ask agent to find closest ${selectedConnector}...`}
+                    className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs whitespace-nowrap"
+                  >
+                    Ask Agent
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-slate-900 border border-slate-800 p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-mono uppercase text-amber-400">
+                    ZOHO DESK &amp; CLIQ
+                  </span>
+                  <h3 className="text-base font-semibold text-white mt-0.5">
+                    Repair Tickets ({tickets.length})
+                  </h3>
+                </div>
+                <span className="text-xs font-mono text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30">
+                  {tickets.filter((t) => t.status === "Open").length} Open Faults
+                </span>
+              </div>
+
+              {tickets.length === 0 ? (
+                <p className="text-xs text-slate-500">No active tickets.</p>
+              ) : (
+                <div className="space-y-3 max-h-[280px] overflow-y-auto pr-1">
+                  {tickets.map((t) => (
+                    <div
+                      key={t.id}
+                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-white">{t.stationName}</span>
+                        <span
+                          className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                            t.status === "Open"
+                              ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+                              : t.status === "In Progress"
+                              ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                              : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                          }`}
+                        >
+                          {t.status}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">{t.issue}</div>
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-1 border-t border-slate-900">
+                        <span>
+                          ID: {t.id} • {t.source}
+                        </span>
+                        <span>{t.time}</span>
+                      </div>
+                      {t.status !== "Resolved" && (
+                        <div className="flex gap-2 pt-1">
+                          {t.status === "Open" && (
+                            <button
+                              type="button"
+                              onClick={() => handleTicketStatus(t.id, "In Progress")}
+                              className="px-2 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-[10px] border border-amber-500/30"
+                            >
+                              Start repair
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleTicketStatus(t.id, "Resolved")}
+                            className="px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-[10px] border border-emerald-500/30"
+                          >
+                            Mark resolved
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer className="border-t border-slate-900 py-6 text-center text-xs text-slate-500">
+        EV Charging Station Finder &amp; Zia Agent • Zoho Developer Community Hackathon 2026
+        <br />
+        Live GPS by browser Geolocation • Map tiles © Esri
+      </footer>
+    </div>
+  );
+}

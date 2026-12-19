@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>handleGpsToggle() flow — page.tsx</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #f8fafc;
+      }
+      svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      text {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", "Courier New", monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 1180 1360"
+      width="1180"
+      height="1360"
+      role="img"
+      aria-label="Flow chart for handleGpsToggle in app ev-stations page including values, callbacks, catch and finally"
+    >
+      <defs>
+        <marker
+          id="arrow"
+          viewBox="0 0 10 10"
+          refX="9"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569" />
+        </marker>
+        <marker
+          id="arrowRose"
+          viewBox="0 0 10 10"
+          refX="9"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#e11d48" />
+        </marker>
+        <marker
+          id="arrowDashed"
+          viewBox="0 0 10 10"
+          refX="9"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
+        </marker>
+      </defs>
+
+      <rect width="1180" height="1360" fill="#f8fafc" />
+
+      <!-- title -->
+      <text x="590" y="48" text-anchor="middle" font-size="30" font-weight="700" fill="#0f172a">
+        handleGpsToggle() — flow with values
+      </text>
+      <text x="590" y="74" text-anchor="middle" font-size="14.5" fill="#64748b">
+        app/ev-stations/page.tsx · what is called, what comes back, which state changes
+      </text>
+
+      <!-- ============ connectors ============ -->
+      <path d="M420 160 V194" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M420 258 V292" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M660 346 H770" fill="none" stroke="#b45309" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M420 400 V434" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M420 520 V554" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M700 600 H770" fill="none" stroke="#e11d48" stroke-width="2" marker-end="url(#arrowRose)" />
+      <path d="M420 646 V690" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M420 818 V852" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path
+        d="M960 700 V882 H700"
+        fill="none"
+        stroke="#94a3b8"
+        stroke-width="2"
+        stroke-dasharray="6 5"
+        marker-end="url(#arrowDashed)"
+      />
+
+      <!-- labels -->
+      <text x="700" y="336" text-anchor="middle" font-size="12" fill="#b45309">yes</text>
+      <text x="432" y="423" font-size="12" fill="#475569">no</text>
+      <text x="706" y="592" font-size="12" fill="#be123c">throws</text>
+      <text x="432" y="672" font-size="12" fill="#475569">resolved { first, watchId }</text>
+      <text x="972" y="742" font-size="12" fill="#94a3b8">finally</text>
+
+      <!-- ============ main flow ============ -->
+      <!-- N0 -->
+      <rect x="230" y="116" width="380" height="44" rx="22" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5" />
+      <text x="420" y="143" text-anchor="middle" font-size="14.5" font-weight="600" fill="#065f46">
+        Click “Enable Live GPS”
+      </text>
+
+      <!-- N1 -->
+      <rect x="140" y="194" width="560" height="64" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="164" y="222" font-size="15.5" font-weight="700" fill="#0f172a">
+        handleGpsToggle() — async
+      </text>
+      <text x="164" y="245" font-size="13" fill="#64748b">
+        header button onClick · sets refs + React state · starts / stops tracking
+      </text>
+      <text x="676" y="222" text-anchor="end" font-size="11" fill="#94a3b8" class="mono">line 456</text>
+
+      <!-- D1 -->
+      <path d="M420 292 L660 346 L420 400 L180 346 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5" />
+      <text x="420" y="351" text-anchor="middle" font-size="15.5" font-weight="700" fill="#0f172a">
+        gpsTracking === true?
+      </text>
+
+      <!-- S: stop branch -->
+      <rect x="770" y="272" width="380" height="150" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
+      <text x="792" y="298" font-size="12.5" font-weight="700" fill="#b45309">
+        Already tracking → stop
+      </text>
+      <text x="792" y="324" font-size="12.5" fill="#92400e" class="mono">clearWatch(gpsWatchRef.current)</text>
+      <text x="792" y="345" font-size="12.5" fill="#92400e" class="mono">gpsWatchRef.current = null</text>
+      <text x="792" y="366" font-size="12.5" fill="#92400e" class="mono">setGpsTracking(false)</text>
+      <text x="792" y="387" font-size="12.5" fill="#92400e" class="mono">setGpsStatus('GPS paused — last coords')</text>
+      <text x="792" y="409" font-size="12.5" fill="#92400e">→ button back to “Enable Live GPS”</text>
+
+      <!-- N2 -->
+      <rect x="140" y="434" width="560" height="86" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="164" y="462" font-size="15.5" font-weight="700" fill="#0f172a">setGpsBusy(true)</text>
+      <text x="164" y="485" font-size="13" fill="#64748b" class="mono">
+        setGpsStatus('Requesting location permission…')
+      </text>
+      <text x="164" y="506" font-size="13" fill="#64748b" class="mono">
+        try { const first = { value: null } }
+      </text>
+
+      <!-- N3 -->
+      <rect x="140" y="554" width="560" height="92" rx="14" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5" />
+      <text x="164" y="582" font-size="15.5" font-weight="700" fill="#1e1b4b">
+        await startGpsTracking(onUpdate, onError)
+      </text>
+      <text x="164" y="606" font-size="13" fill="#4338ca">
+        gpstracker.js: support check → permission read → prompt / first fix
+      </text>
+      <text x="164" y="628" font-size="13" fill="#4338ca">
+        throws GpsError if unsupported / denied / no first fix
+      </text>
+      <text x="676" y="582" text-anchor="end" font-size="11" fill="#818cf8" class="mono">page 471</text>
+
+      <!-- Catch -->
+      <rect x="770" y="530" width="380" height="170" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" />
+      <text x="792" y="556" font-size="12.5" font-weight="700" fill="#be123c">
+        catch (err) — startGpsTracking failed
+      </text>
+      <text x="792" y="580" font-size="12.5" fill="#881337" class="mono">message = err instanceof Error</text>
+      <text x="792" y="598" font-size="12.5" fill="#881337" class="mono">  ? err.message : 'Unable to read…'</text>
+      <text x="792" y="622" font-size="12.5" fill="#881337" class="mono">setGpsStatus(message)</text>
+      <text x="792" y="644" font-size="12.5" fill="#881337" class="mono">setGpsPermission(await getGpsPermissionState())</text>
+      <text x="792" y="666" font-size="12.5" fill="#881337" class="mono">setBannerMessage(`GPS: ${message}`)</text>
+      <text x="792" y="688" font-size="12.5" fill="#881337">→ then finally runs (busy = false)</text>
+
+      <!-- N4 -->
+      <rect x="140" y="690" width="560" height="128" rx="14" fill="#ecfdf5" stroke="#34d399" stroke-width="1.8" />
+      <text x="164" y="716" font-size="15.5" font-weight="700" fill="#0f172a">
+        ✅ resolved → store values &amp; update UI
+      </text>
+      <text x="164" y="742" font-size="13" fill="#334155" class="mono">
+        gpsWatchRef.current = watchId   // ref: no render
+      </text>
+      <text x="164" y="764" font-size="13" fill="#334155" class="mono">
+        setGpsTracking(true) · setGpsPermission('granted')
+      </text>
+      <text x="164" y="786" font-size="13" fill="#334155" class="mono">
+        setBannerMessage('Live GPS connected — …')
+      </text>
+      <text x="164" y="808" font-size="13" fill="#334155" class="mono">
+        first.value → mapRef.flyToBounds(stations + first)
+      </text>
+
+      <!-- N5 -->
+      <rect x="140" y="852" width="560" height="60" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="164" y="880" font-size="15.5" font-weight="700" fill="#0f172a">
+        finally → setGpsBusy(false)
+      </text>
+      <text x="164" y="902" font-size="13" fill="#64748b">
+        button enabled · label follows gpsTracking / gpsBusy state
+      </text>
+
+      <!-- ============ callbacks band ============ -->
+      <text x="140" y="950" font-size="12.5" font-weight="700" fill="#4f46e5">
+        CALLBACKS passed into startGpsTracking() — they run asynchronously, not inline in the flow above
+      </text>
+
+      <!-- CB1 -->
+      <rect x="140" y="966" width="480" height="256" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+      <text x="162" y="992" font-size="14" font-weight="700" fill="#1e3a8a">
+        onUpdate(pos) — callback
+      </text>
+      <text x="162" y="1013" font-size="12" fill="#3b82f6">
+        first fix immediately + every watch update later
+      </text>
+      <text x="162" y="1040" font-size="12.5" fill="#1e3a8a" class="mono">first.value = [pos.lat, pos.lng]</text>
+      <text x="162" y="1060" font-size="12.5" fill="#1e3a8a" class="mono">setDriverLat(pos.lat)</text>
+      <text x="162" y="1080" font-size="12.5" fill="#1e3a8a" class="mono">setDriverLng(pos.lng)</text>
+      <text x="162" y="1100" font-size="12.5" fill="#1e3a8a" class="mono">setAccuracy(pos.accuracy || 0)</text>
+      <text x="162" y="1120" font-size="12.5" fill="#1e3a8a" class="mono">setUsingRealGps(true)</text>
+      <text x="162" y="1140" font-size="12.5" fill="#1e3a8a" class="mono">setGpsStatus(`GPS active · ±X m accuracy`)</text>
+      <text x="162" y="1168" font-size="12.5" fill="#1d4ed8">
+        → React re-render: map marker, accuracy circle,
+      </text>
+      <text x="162" y="1186" font-size="12.5" fill="#1d4ed8">
+        distances &amp; station order, agent distances
+      </text>
+
+      <!-- CB2 -->
+      <rect x="640" y="966" width="520" height="256" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" />
+      <text x="662" y="992" font-size="14" font-weight="700" fill="#9f1239">
+        onError(err) — callback
+      </text>
+      <text x="662" y="1013" font-size="12" fill="#e11d48">
+        err is GpsError { code?, message } — code 1 = permission disabled
+      </text>
+      <text x="662" y="1040" font-size="12.5" fill="#881337" class="mono">if (err.code === 1) {</text>
+      <text x="662" y="1059" font-size="12.5" fill="#881337" class="mono">  gpsWatchRef.current = null</text>
+      <text x="662" y="1078" font-size="12.5" fill="#881337" class="mono">  setGpsTracking(false)</text>
+      <text x="662" y="1097" font-size="12.5" fill="#881337" class="mono">  setGpsPermission('denied')</text>
+      <text x="662" y="1116" font-size="12.5" fill="#881337" class="mono">  setGpsStatus(err.message)</text>
+      <text x="662" y="1135" font-size="12.5" fill="#881337" class="mono">  setBannerMessage(err.message)</text>
+      <text x="662" y="1154" font-size="12.5" fill="#881337" class="mono">} else {</text>
+      <text x="662" y="1173" font-size="12.5" fill="#881337" class="mono">  setGpsStatus(`GPS error: ${err.message}`)</text>
+      <text x="662" y="1192" font-size="12.5" fill="#881337" class="mono">}</text>
+      <text x="662" y="1214" font-size="12.5" fill="#9f1239">
+        → button: Enable Live GPS · badge: Location blocked
+      </text>
+
+      <!-- footer -->
+      <text x="590" y="1280" text-anchor="middle" font-size="13" fill="#64748b">
+        While active: every browser position → onUpdate(pos) · every 5 s permission poll → denied → onError(code 1) → stop.
+      </text>
+      <text x="590" y="1304" text-anchor="middle" font-size="13" fill="#64748b">
+        gpsWatchRef = useRef&lt;number | null&gt;(null): the watch id persists across renders and changing .current does not re-render.
+      </text>
+      <text x="590" y="1328" text-anchor="middle" font-size="13" fill="#64748b">
+        Source: app/ev-stations/page.tsx — handleGpsToggle() lines 456–510.
+      </text>
+    </svg>
+  </body>
+</html>

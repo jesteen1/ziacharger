@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPS Tracking Flow — api/gpstracker.js (updated)</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #f8fafc;
+      }
+      svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      text {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", "Courier New", monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 1180 1540"
+      width="1180"
+      height="1540"
+      role="img"
+      aria-label="Updated GPS tracking flow for api/gpstracker.js including 5 second permission polling and JSDoc types"
+    >
+      <defs>
+        <marker
+          id="arrow"
+          viewBox="0 0 10 10"
+          refX="9"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569" />
+        </marker>
+        <marker
+          id="arrowDashed"
+          viewBox="0 0 10 10"
+          refX="9"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
+        </marker>
+      </defs>
+
+      <rect width="1180" height="1540" fill="#f8fafc" />
+
+      <!-- title -->
+      <text x="590" y="48" text-anchor="middle" font-size="30" font-weight="700" fill="#0f172a">
+        GPS Tracking Flow — api/gpstracker.js
+      </text>
+      <text x="590" y="74" text-anchor="middle" font-size="14.5" fill="#64748b">
+        Single typed JS file (JSDoc) · 5 s permission polling inside watchPosition · auto clearWatch on denial
+      </text>
+
+      <!-- ============ connectors ============ -->
+      <path d="M470 170 V204" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 272 V306" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M730 368 H800" fill="none" stroke="#e11d48" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 430 V464" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 538 V572" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M710 628 H800" fill="none" stroke="#e11d48" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 684 V720" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 812 V846" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 916 V950" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 1046 V1080" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M740 1146 H800" fill="none" stroke="#e11d48" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 1212 V1246" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M470 1318 V1352" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+      <!-- connector labels -->
+      <text x="755" y="357" text-anchor="middle" font-size="12" fill="#be123c">false</text>
+      <text x="482" y="450" font-size="12" fill="#475569">supported</text>
+      <text x="755" y="618" text-anchor="middle" font-size="12" fill="#be123c">denied</text>
+      <text x="482" y="706" font-size="12" fill="#475569">prompt / granted / unknown</text>
+      <text x="755" y="1136" text-anchor="middle" font-size="12" fill="#be123c">denied</text>
+      <text x="482" y="1232" font-size="12" fill="#475569">granted / prompt / unknown — keep watching</text>
+
+      <!-- ============ nodes ============ -->
+      <!-- N0 -->
+      <rect x="260" y="124" width="420" height="46" rx="23" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5" />
+      <text x="470" y="152" text-anchor="middle" font-size="14.5" font-weight="600" fill="#065f46">
+        User clicks “Enable Live GPS”
+      </text>
+
+      <!-- N1 -->
+      <rect x="170" y="204" width="600" height="68" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="194" y="232" font-size="15.5" font-weight="700" fill="#0f172a">
+        startGpsTracking(onUpdate, onError, options)
+      </text>
+      <text x="194" y="255" font-size="13" fill="#64748b">Entry point for the whole flow</text>
+      <text x="746" y="232" text-anchor="end" font-size="11" fill="#94a3b8" class="mono">line 270</text>
+
+      <!-- D1 -->
+      <path d="M470 306 L730 368 L470 430 L210 368 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5" />
+      <text x="470" y="363" text-anchor="middle" font-size="16" font-weight="700" fill="#0f172a">
+        isGeolocationSupported()?
+      </text>
+      <text x="470" y="385" text-anchor="middle" font-size="12.5" fill="#64748b">
+        window &amp;&amp; navigator.geolocation
+      </text>
+
+      <!-- E1 -->
+      <rect x="800" y="320" width="330" height="96" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" />
+      <text x="822" y="347" font-size="12.5" font-weight="700" fill="#be123c">ERROR — not supported</text>
+      <text x="822" y="371" font-size="12.5" fill="#881337">“Geolocation is not supported” error</text>
+      <text x="822" y="393" font-size="12.5" fill="#881337">page shows: GPS unsupported</text>
+
+      <!-- N3 -->
+      <rect x="170" y="464" width="600" height="74" rx="14" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5" />
+      <text x="194" y="492" font-size="15.5" font-weight="700" fill="#1e1b4b">
+        getGpsPermissionState()
+      </text>
+      <text x="194" y="516" font-size="13" fill="#4338ca">
+        navigator.permissions.query({ name: 'geolocation' }) — reads only, no prompt
+      </text>
+      <text x="746" y="492" text-anchor="end" font-size="11" fill="#818cf8" class="mono">line 102</text>
+
+      <!-- D2 -->
+      <path d="M470 572 L710 628 L470 684 L230 628 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5" />
+      <text x="470" y="633" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">
+        permission === 'denied'?
+      </text>
+
+      <!-- E2 -->
+      <rect x="800" y="580" width="330" height="96" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" />
+      <text x="822" y="607" font-size="12.5" font-weight="700" fill="#be123c">ERROR — permission denied</text>
+      <text x="822" y="631" font-size="12.5" fill="#881337">throws GpsError (code 1)</text>
+      <text x="822" y="653" font-size="12.5" fill="#881337">page shows site-settings help</text>
+
+      <!-- N5 -->
+      <rect x="170" y="720" width="600" height="92" rx="14" fill="#ecfdf5" stroke="#34d399" stroke-width="1.8" />
+      <text x="194" y="748" font-size="15.5" font-weight="700" fill="#0f172a">
+        getCurrentPosition(options)
+      </text>
+      <text x="194" y="772" font-size="13" font-weight="600" fill="#047857">
+        Browser permission prompt appears here (first use only)
+      </text>
+      <text x="194" y="795" font-size="13" fill="#64748b">
+        Resolves one fix: { lat, lng, accuracy, heading, speed }
+      </text>
+      <text x="746" y="748" text-anchor="end" font-size="11" fill="#34d399" class="mono">line 135</text>
+
+      <!-- N6 -->
+      <rect x="170" y="846" width="600" height="70" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="194" y="874" font-size="15.5" font-weight="700" fill="#0f172a">onUpdate(first)</text>
+      <text x="194" y="898" font-size="13" fill="#64748b">
+        Page sets driverLat/Lng + accuracy, button → “GPS On”, map fits all stations
+      </text>
+
+      <!-- N7 -->
+      <rect x="170" y="950" width="600" height="96" rx="14" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5" />
+      <text x="194" y="978" font-size="15.5" font-weight="700" fill="#1e1b4b">
+        watchPosition(onUpdate, onError, options)
+      </text>
+      <text x="194" y="1001" font-size="13" fill="#4338ca">
+        Browser watch → watchId · registers stop() in activeWatches
+      </text>
+      <text x="194" y="1022" font-size="13" fill="#4338ca">
+        Starts a 5 s permission timer (setInterval)
+      </text>
+      <text x="746" y="978" text-anchor="end" font-size="11" fill="#818cf8" class="mono">line 168</text>
+
+      <!-- D3 -->
+      <path d="M470 1080 L740 1146 L470 1212 L200 1146 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5" />
+      <text x="470" y="1140" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">
+        Every 5 s: permission poll
+      </text>
+      <text x="470" y="1162" text-anchor="middle" font-size="12.5" fill="#64748b">
+        status.state === 'denied'?
+      </text>
+
+      <!-- E4: fail() path -->
+      <rect x="800" y="1074" width="350" height="148" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" />
+      <text x="822" y="1100" font-size="12.5" font-weight="700" fill="#be123c">
+        DENIED → fail() runs automatically
+      </text>
+      <text x="822" y="1124" font-size="12.5" fill="#881337">1  stop(): clearInterval(timer)</text>
+      <text x="822" y="1144" font-size="12.5" fill="#881337">
+        2  navigator.geolocation.clearWatch(watchId)
+      </text>
+      <text x="822" y="1164" font-size="12.5" fill="#881337">3  activeWatches.delete(watchId)</text>
+      <text x="822" y="1184" font-size="12.5" fill="#881337">
+        4  onError(GpsError { code: 1, message })
+      </text>
+      <text x="822" y="1204" font-size="12.5" fill="#881337">
+        Page: tracking off · Location blocked · banner
+      </text>
+
+      <!-- N8 -->
+      <rect x="170" y="1246" width="600" height="72" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="194" y="1274" font-size="15.5" font-weight="700" fill="#0f172a">
+        onUpdate(pos) — live updates
+      </text>
+      <text x="194" y="1298" font-size="13" fill="#64748b">
+        Driver marker + accuracy circle move · distances &amp; station order refresh
+      </text>
+
+      <!-- N9 -->
+      <rect x="170" y="1352" width="600" height="78" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="194" y="1380" font-size="15.5" font-weight="700" fill="#0f172a">
+        clearWatch(watchId)
+      </text>
+      <text x="194" y="1403" font-size="13" fill="#64748b">
+        Page: GPS off / unmount → activeWatches look-up → stop()
+      </text>
+      <text x="194" y="1420" font-size="12" fill="#64748b">
+        clearInterval(timer) + navigator.geolocation.clearWatch(watchId)
+      </text>
+      <text x="746" y="1380" text-anchor="end" font-size="11" fill="#94a3b8" class="mono">line 252</text>
+
+      <!-- TYPES card -->
+      <rect x="800" y="1246" width="350" height="210" rx="12" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5" />
+      <text x="822" y="1271" font-size="12.5" font-weight="700" fill="#3730a3">
+        TYPES — JSDoc inside gpstracker.js
+      </text>
+      <text x="822" y="1295" font-size="11.5" fill="#4338ca" class="mono">GpsPosition { lat, lng, accuracy,</text>
+      <text x="822" y="1311" font-size="11.5" fill="#4338ca" class="mono">  heading, speed, timestamp }</text>
+      <text x="822" y="1332" font-size="11.5" fill="#4338ca" class="mono">GpsPermissionState = 'granted' |</text>
+      <text x="822" y="1348" font-size="11.5" fill="#4338ca" class="mono">  'prompt' | 'denied' | 'unsupported' |</text>
+      <text x="822" y="1364" font-size="11.5" fill="#4338ca" class="mono">  'unknown'</text>
+      <text x="822" y="1385" font-size="11.5" fill="#4338ca" class="mono">GpsPositionOptions { enableHighAccuracy?,</text>
+      <text x="822" y="1401" font-size="11.5" fill="#4338ca" class="mono">  timeout?, maximumAge? }</text>
+      <text x="822" y="1422" font-size="11.5" fill="#4338ca" class="mono">GpsError extends Error { code?: number }</text>
+      <text x="822" y="1440" font-size="11.5" fill="#6366f1">types are erased at build (no .d.ts file)</text>
+
+      <!-- footer -->
+      <text x="590" y="1490" text-anchor="middle" font-size="13" fill="#64748b">
+        Types live in gpstracker.js as JSDoc — no separate .d.ts. TypeScript checks page.tsx against them; erased at build.
+      </text>
+      <text x="590" y="1514" text-anchor="middle" font-size="13" fill="#64748b">
+        Browser watch error code 1 → the same fail() path · clearWatch(watchId) from the page also runs stop().
+      </text>
+    </svg>
+  </body>
+</html>

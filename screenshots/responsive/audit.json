@@ -1,0 +1,233 @@
+[
+  {
+    "viewport": "phone-360",
+    "homeOverflow": {
+      "viewportWidth": 360,
+      "scrollWidth": 360,
+      "hasHorizontalOverflow": false,
+      "offenders": []
+    },
+    "stationsOverflow": {
+      "viewportWidth": 360,
+      "scrollWidth": 360,
+      "hasHorizontalOverflow": false,
+      "offenders": [
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 110,
+          "left": -146,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 366,
+          "left": 110,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 110,
+          "left": -146,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 366,
+          "left": 110,
+          "width": 256
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "viewport": "phone-390",
+    "homeOverflow": {
+      "viewportWidth": 390,
+      "scrollWidth": 390,
+      "hasHorizontalOverflow": false,
+      "offenders": []
+    },
+    "stationsOverflow": {
+      "viewportWidth": 390,
+      "scrollWidth": 390,
+      "hasHorizontalOverflow": false,
+      "offenders": [
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 55,
+          "left": -201,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 567,
+          "left": 311,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 55,
+          "left": -201,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 567,
+          "left": 311,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 55,
+          "left": -201,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 567,
+          "left": 311,
+          "width": 256
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "viewport": "ipad-768",
+    "homeOverflow": {
+      "viewportWidth": 768,
+      "scrollWidth": 768,
+      "hasHorizontalOverflow": false,
+      "offenders": []
+    },
+    "stationsOverflow": {
+      "viewportWidth": 768,
+      "scrollWidth": 768,
+      "hasHorizontalOverflow": false,
+      "offenders": [
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 244,
+          "left": -12,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 244,
+          "left": -12,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 244,
+          "left": -12,
+          "width": 256
+        },
+        {
+          "tag": "svg",
+          "cls": "leaflet-zoom-animated",
+          "right": 785,
+          "left": -17,
+          "width": 802
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "viewport": "ipad-1024",
+    "homeOverflow": {
+      "viewportWidth": 1024,
+      "scrollWidth": 1024,
+      "hasHorizontalOverflow": false,
+      "offenders": []
+    },
+    "stationsOverflow": {
+      "viewportWidth": 1024,
+      "scrollWidth": 1024,
+      "hasHorizontalOverflow": false,
+      "offenders": [
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 116,
+          "left": -140,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 1140,
+          "left": 884,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 116,
+          "left": -140,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 1140,
+          "left": 884,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 116,
+          "left": -140,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 1140,
+          "left": 884,
+          "width": 256
+        },
+        {
+          "tag": "svg",
+          "cls": "leaflet-zoom-animated",
+          "right": 1067,
+          "left": -42,
+          "width": 1109
+        }
+      ]
+    },
+    "errors": []
+  },
+  {
+    "viewport": "desktop-1440",
+    "homeOverflow": {
+      "viewportWidth": 1440,
+      "scrollWidth": 1440,
+      "hasHorizontalOverflow": false,
+      "offenders": []
+    },
+    "stationsOverflow": {
+      "viewportWidth": 1440,
+      "scrollWidth": 1440,
+      "hasHorizontalOverflow": false,
+      "offenders": []
+    },
+    "errors": []
+  }
+]

@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+:root {
+  --background: #020617;
+  --foreground: #f1f5f9;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── Leaflet map (Google-style light map inside the dark dashboard) ───── */
+.leaflet-container {
+  font-family: inherit;
+  background: #e5e7eb;
+}
+
+.leaflet-control-zoom a {
+  color: #0f172a !important;
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: #f1f5f9 !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.8) !important;
+  color: #475569 !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #334155 !important;
+}
+
+/* Station pin */
+.ev-pin {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--pin, #10b981);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  border: 2px solid #ffffff;
+  box-shadow: 0 6px 14px rgba(2, 6, 23, 0.35);
+  position: relative;
+}
+
+.ev-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -3px) rotate(45deg);
+  background: inherit;
+  border-right: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  border-radius: 0 0 2px 0;
+}
+
+/* Driver GPS dot with pulse ring */
+.ev-gps-dot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+}
+
+.ev-gps-dot span {
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  background: #6366f1;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.35), 0 4px 12px rgba(2, 6, 23, 0.35);
+}
+
+.ev-gps-dot::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 9999px;
+  background: rgba(99, 102, 241, 0.25);
+  animation: ev-gps-pulse 1.8s ease-out infinite;
+}
+
+@keyframes ev-gps-pulse {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+/* Popup card */
+.ev-popup {
+  min-width: 190px;
+}
+
+.ev-popup h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ev-popup-badge {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ev-popup-meta {
+  font-size: 11px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  box-shadow: 0 14px 34px rgba(2, 6, 23, 0.28);
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px;
+}
