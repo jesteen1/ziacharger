@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
+import AuthNav from "@/components/AuthNav";
 import {
   clearWatch,
   getGpsPermissionState,
@@ -526,7 +527,8 @@ export default function EvChargingControlPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2 sm:gap-3 text-xs">
+            <AuthNav />
             <span
               className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono ${permissionClass}`}
             >

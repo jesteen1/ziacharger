@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AuthNav from "@/components/AuthNav";
 
 const FEATURES = [
   {
@@ -132,13 +133,16 @@ export default function HomePage() {
             </Link>
           </nav>
 
-          <Link
-            href="/ev-stations"
-            className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/20 transition-colors whitespace-nowrap"
-          >
-            <span className="sm:hidden">Live Map →</span>
-            <span className="hidden sm:inline">Open Live Map →</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <AuthNav />
+            <Link
+              href="/ev-stations"
+              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/20 transition-colors whitespace-nowrap"
+            >
+              <span className="sm:hidden">Live Map →</span>
+              <span className="hidden sm:inline">Open Live Map →</span>
+            </Link>
+          </div>
         </div>
       </header>
 

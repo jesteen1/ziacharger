@@ -10,6 +10,7 @@
     "screenshots": "node scripts/screenshot.mjs"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "leaflet": "^1.9.4",
     "next": "16.4.6",
     "react": "19.3.0",

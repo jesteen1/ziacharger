@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import AuthNav from "@/components/AuthNav";
 import {
   BROKEN_REPORT_THRESHOLD,
   resetDemoData,
@@ -386,6 +387,9 @@ export default function MaintenancePage() {
         <Link href="/ev-stations" className="underline hover:text-slate-300">
           ← Back to customer map
         </Link>
+        <div className="mt-3 flex justify-center">
+          <AuthNav />
+        </div>
       </footer>
     </div>
   );
