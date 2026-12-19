@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import AuthNav from "@/components/AuthNav";
+import AuthNav from "@/app/components/AuthNav";
 import {
   BROKEN_REPORT_THRESHOLD,
   resetDemoData,
@@ -11,7 +11,7 @@ import {
   useEvStore,
   type StationStatus,
   type TicketStatus,
-} from "@/lib/evStore";
+} from "@/api/evStore";
 
 const FILTERS: Array<"All" | TicketStatus> = ["All", "Open", "In Progress", "Resolved"];
 

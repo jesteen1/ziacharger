@@ -3,8 +3,8 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { signUp, useAuth } from "@/lib/authStore";
-import VerifyOtpForm from "@/components/VerifyOtpForm";
+import { signUp, useAuth } from "@/api/authStore";
+import VerifyOtpForm from "@/app/components/VerifyOtpForm";
 
 const HIGHLIGHTS = [
   {

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
-import AuthNav from "@/components/AuthNav";
+import AuthNav from "@/app/components/AuthNav";
 import {
   clearWatch,
   getGpsPermissionState,
@@ -23,7 +23,7 @@ import {
   useEvStore,
   type Connector,
   type Station,
-} from "@/lib/evStore";
+} from "@/api/evStore";
 
 interface GeoStation extends Station {
   distanceKm: number;

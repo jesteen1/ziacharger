@@ -1,5 +1,5 @@
 import Link from "next/link";
-import AuthNav from "@/components/AuthNav";
+import AuthNav from "@/app/components/AuthNav";
 
 const FEATURES = [
   {
@@ -115,7 +115,10 @@ export default function HomePage() {
             <div className="h-8 w-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-600/30">
               ⚡
             </div>
-            <span className="font-semibold text-white tracking-tight">EV Charger Station</span>
+            <span className="font-semibold text-white tracking-tight">
+              <span className="sm:hidden">EV Charger</span>
+              <span className="hidden sm:inline">EV Charger Station</span>
+            </span>
           </div>
 
           <nav className="hidden sm:flex items-center gap-6 text-xs text-slate-300">

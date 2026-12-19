@@ -66,7 +66,7 @@ Flow diagrams:
 - **Repair tickets** — filter All / Open / In Progress / Resolved; actions: Start repair, Mark resolved, Reopen.
 - **Broken report list** — recent driver "broken" reports with each station's count out of 10.
 - **Station state control** — change any station's state; setting Faulty or Offline creates a repair ticket automatically.
-- **Shared demo data** — the customer page (read-only tickets, feedback buttons) and this console share state via `lib/evStore.ts` + `localStorage` (key `ziacharger-demo-v1`). "Reset demo data" restores the initial state.
+- **Shared demo data** — the customer page (read-only tickets, feedback buttons) and this console share state via `api/evStore.ts` + `localStorage` (key `ziacharger-demo-v1`). "Reset demo data" restores the initial state.
 - **Demo note** — the maintenance console is not yet role-gated in this MVP (anyone with the URL can open `/maintenance`); the `maintenance` role exists in the auth store for future gating.
 
 ## Authentication (`/signup`, `/login`)
@@ -126,22 +126,21 @@ npm start -- -p 3010   # http://localhost:3010
 ```text
 ev_charger_station/
 ├── api/
-│   └── gpstracker.js          # GPS helper (permission, fix, watch, 5 s polling)
+│   ├── gpstracker.js         # GPS helper (permission, fix, watch, 5 s polling)
+│   ├── evStore.ts            # Demo store: stations, tickets, reports, 10-report threshold
+│   └── authStore.ts          # bcrypt users, roles, OTP hashing/expiry, session
 ├── app/
 │   ├── page.tsx               # Home / intro page
 │   ├── ev-stations/page.tsx   # Customer page: live map, stations, Zia Agent, read-only tickets
 │   ├── maintenance/page.tsx   # Maintenance: repair tickets, broken list, station states
 │   ├── login/page.tsx         # Login (+ OTP step for unverified accounts)
 │   ├── signup/page.tsx        # Signup + OTP email verification
+│   ├── components/
+│   │   ├── AuthNav.tsx        # Log in / Sign up / user chip + Log out
+│   │   └── VerifyOtpForm.tsx  # 6-digit OTP input, demo code, countdown, resend
 │   ├── layout.tsx
 │   ├── globals.css            # Tailwind + Leaflet/marker styles
 │   └── icon.svg
-├── components/
-│   ├── AuthNav.tsx            # Log in / Sign up / user chip + Log out
-│   └── VerifyOtpForm.tsx      # 6-digit OTP input, demo code, countdown, resend
-├── lib/
-│   ├── evStore.ts             # Shared demo store: stations, tickets, reports, 10-report threshold
-│   └── authStore.ts           # bcrypt users, roles, OTP hashing/expiry, session
 ├── docs/                      # Flow diagrams (HTML source + PNG)
 ├── scripts/                   # Screenshot, responsive audit, permission test
 ├── screenshots/               # App screenshots & device previews
