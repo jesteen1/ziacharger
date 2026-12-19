@@ -18,15 +18,18 @@ ziacharger shows **live station status**, tracks your real position with browser
 
 - **Live GPS with real permission handling** — browser Geolocation via `api/gpstracker.js`: permission state read, prompt on first fix, continuous watch, 5-second permission polling and automatic `clearWatch` + UI reset when permission is revoked.
 - **Interactive map** — Leaflet map with Esri street tiles, colour-coded station pins, popups, auto-fit bounds, "My location" recenter, driver dot + accuracy circle.
-- **Station status control** — Available / Charging / Faulty / Offline. Changes immediately update map pins, the station list and the agent's answers.
+- **Station status control (maintenance only)** — Available / Charging / Faulty / Offline. Only the maintenance team changes a station's state (from the maintenance console at `/maintenance`); changes update map pins, the station list and the agent's answers.
 - **Zia Agent assistant** — ranks stations by distance and connector (CCS2, Type 2, CHAdeMO, Tesla Supercharger); understands connector and district names in plain text.
-- **Driver reports** — 👍 Worked / 👎 Broken; three negative reports automatically flip an Available station to Faulty.
-- **Automatic repair tickets** — Faulty / Offline stations create tickets (Zoho Desk & Cliq flow demo) that can be started and marked resolved.
+- **Driver reports** — 👍 Worked / 👎 Broken. Ten broken reports automatically flip an Available/Charging station to Faulty and open a repair ticket.
+- **Automatic repair tickets** — Faulty / Offline stations create tickets. The maintenance console manages them (Start repair / Mark resolved / Reopen); the customer page shows tickets read-only.
+- **Maintenance console** — dedicated staff page at `/maintenance`: repair tickets, broken-report list and station state control.
 - **Responsive UI** — verified for phones (360 / 390 px), iPad (768 / 1024 px) and desktop (1440 px).
 
 | Map with live GPS | Zia Agent chat |
 | --- | --- |
 | ![Map](screenshots/ev-station-map.png) | ![Agent](screenshots/ev-station-agent.png) |
+
+![Maintenance console](screenshots/maintenance-console.png)
 
 ## How it works
 
@@ -34,7 +37,8 @@ ziacharger shows **live station status**, tracks your real position with browser
 2. Click **Enable Live GPS** — the browser asks for location permission; `getCurrentPosition()` returns the first fix and `watchPosition()` starts sending live updates.
 3. Pick a connector / district. Stations sort by real distance from your position and the map shows your dot with an accuracy circle.
 4. Ask the Zia Agent (or use a quick chip): *"Nearest CCS2 charger"*, *"Show faulty stations"*, *"Any Tesla Supercharger nearby?"*.
-5. Change a station's state or send driver feedback — faulty stations create tickets and the agent reroutes you to the next working charger.
+5. Send driver feedback — report a charger as worked or broken. Ten broken reports flag the station as Faulty and open a repair ticket.
+6. Maintenance staff open **Maintenance** (`/maintenance`) to work repair tickets (Open → In Progress → Resolved), review the broken-report list and set station states. Only this page can change a station's state.
 
 ## GPS module (`api/gpstracker.js`)
 
@@ -55,6 +59,14 @@ Flow diagrams:
 
 - `docs/gps-flow.png` — permission → first fix → watch → 5 s poll → auto stop
 - `docs/handle-gps-toggle-flow.png` — what `handleGpsToggle()` does with the returned values and errors
+
+## Maintenance console (`/maintenance`)
+
+- **Repair tickets** — filter All / Open / In Progress / Resolved; actions: Start repair, Mark resolved, Reopen.
+- **Broken report list** — recent driver "broken" reports with each station's count out of 10.
+- **Station state control** — change any station's state; setting Faulty or Offline creates a repair ticket automatically.
+- **Shared demo data** — the customer page (read-only tickets, feedback buttons) and this console share state via `lib/evStore.ts` + `localStorage` (key `ziacharger-demo-v1`). "Reset demo data" restores the initial state.
+- **Demo note** — no real authentication exists for the console in this MVP.
 
 ## Tech stack
 
@@ -93,6 +105,7 @@ npm start -- -p 3010   # http://localhost:3010
 | `npm run screenshots` | Playwright screenshots of home + map + agent (`scripts/screenshot.mjs`) |
 | `node scripts/responsive-audit.mjs` | Overflow / console-error audit on phone, iPad and desktop viewports |
 | `node scripts/test-permission-revoke.mjs` | Simulates revoking location mid-watch → checks auto stop + UI reset |
+| `node scripts/test-maintenance-flow.mjs` | E2E: 10 broken reports → Faulty + ticket, maintenance ticket/state actions, persistence |
 
 ## Project structure
 
@@ -102,10 +115,13 @@ ev_charger_station/
 │   └── gpstracker.js          # GPS helper (permission, fix, watch, 5 s polling)
 ├── app/
 │   ├── page.tsx               # Home / intro page
-│   ├── ev-stations/page.tsx   # Live map, stations, Zia Agent, tickets
+│   ├── ev-stations/page.tsx   # Customer page: live map, stations, Zia Agent, read-only tickets
+│   ├── maintenance/page.tsx   # Maintenance: repair tickets, broken list, station states
 │   ├── layout.tsx
 │   ├── globals.css            # Tailwind + Leaflet/marker styles
 │   └── icon.svg
+├── lib/
+│   └── evStore.ts             # Shared demo store: stations, tickets, reports, 10-report threshold
 ├── docs/                      # Flow diagrams (HTML source + PNG)
 ├── scripts/                   # Screenshot, responsive audit, permission test
 ├── screenshots/               # App screenshots & device previews
@@ -117,12 +133,13 @@ ev_charger_station/
 
 ## Demo data note
 
-Station data in this demo is **simulated** (7 stations with mixed statuses, coordinates around Singapore). The design is built to connect to real chargers through OCPP or public APIs later.
+Station data in this demo is **simulated** (7 stations with mixed statuses, coordinates around Singapore). Changes are stored in the browser (`localStorage`, shared between the customer page and maintenance console) — there is no backend yet. The design is built to connect to real chargers through OCPP or public APIs later.
 
 ## Roadmap ideas
 
 - Real charger / OCPP integration and operator accounts
 - Server-side persistence for stations, reports and tickets
+- Real authentication / staff login for the maintenance console
 - `PermissionStatus.onchange` listener alongside the 5 s poll
 - Standalone TypeScript source for the GPS helper (currently JSDoc-typed JS)
 
