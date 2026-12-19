@@ -1,194 +1,131 @@
-# EV Charging Station Finder Agent
-**Zoho Developer Community Hackathon 2026 (Zohotshot)**
+# ziacharger — EV Charger Station
 
----
+**Find a charging station that actually works — before you drive there.**
 
-## 1. Hackathon Quick Facts
+An EV charging station finder with a live map, browser GPS tracking and a Zia Agent assistant that recommends the nearest working charger, reroutes when a station fails, and raises repair tickets for operators.
 
-| Item | Details |
-|---|---|
-| Registration | Dec 10 - Jan 3 (or until spots fill) |
-| Development + Submission | Jan 4 - Jan 31 |
-| Evaluation / Results | Feb 1 onwards |
-| Team size | Solo or up to 3 members |
-| Entry fee | Free |
-| Submissions allowed | 1 per person/team |
-| Dev environment | Only the Zoho One test account given on Jan 4 |
-| Prizes | $1000 + merch (top 3 overall), merch for top 2 in each category |
-| Main page | https://community.zoho.com/developer/hackathon/2026/ |
+Built by **Jesteen** for the Zoho Developer Community Hackathon 2026.
 
-**Important rules**
-- Build only in the provided Zoho One test account.
-- Projects made for other contests are not allowed.
-- Third-party integrations are allowed.
-- Access to the test account ends after the deadline, so copy your work beforehand.
+![ziacharger home page](screenshots/ev-station-home.png)
 
----
+## Why this project
 
-## 2. Category
+EV drivers waste time and battery driving to chargers that are broken, offline or occupied. Most apps only show where chargers are — not whether they work right now.
 
-**Primary: Zia Agents (new)**
-Can be combined with: Creator, Cliq, Catalyst, IoT, CRM.
+ziacharger shows **live station status**, tracks your real position with browser GPS, and lets the **Zia Agent** pick the closest working charger that matches your connector.
 
----
+## Features
 
-## 3. Problem Statement
+- **Live GPS with real permission handling** — browser Geolocation via `api/gpstracker.js`: permission state read, prompt on first fix, continuous watch, 5-second permission polling and automatic `clearWatch` + UI reset when permission is revoked.
+- **Interactive map** — Leaflet map with Esri street tiles, colour-coded station pins, popups, auto-fit bounds, "My location" recenter, driver dot + accuracy circle.
+- **Station status control** — Available / Charging / Faulty / Offline. Changes immediately update map pins, the station list and the agent's answers.
+- **Zia Agent assistant** — ranks stations by distance and connector (CCS2, Type 2, CHAdeMO, Tesla Supercharger); understands connector and district names in plain text.
+- **Driver reports** — 👍 Worked / 👎 Broken; three negative reports automatically flip an Available station to Faulty.
+- **Automatic repair tickets** — Faulty / Offline stations create tickets (Zoho Desk & Cliq flow demo) that can be started and marked resolved.
+- **Responsive UI** — verified for phones (360 / 390 px), iPad (768 / 1024 px) and desktop (1440 px).
 
-Electric car drivers waste time and battery driving to charging stations that are broken, offline or occupied. There is no reliable, live way to know whether a nearby station is actually working before arriving.
+| Map with live GPS | Zia Agent chat |
+| --- | --- |
+| ![Map](screenshots/ev-station-map.png) | ![Agent](screenshots/ev-station-agent.png) |
 
-**Daily users**
-- EV drivers (find a working charger nearby)
-- Charging station operators (get fault alerts and repair tickets quickly)
+## How it works
 
----
+1. Open the home page (`/`) and click **Open Live Map & GPS** → `/ev-stations`.
+2. Click **Enable Live GPS** — the browser asks for location permission; `getCurrentPosition()` returns the first fix and `watchPosition()` starts sending live updates.
+3. Pick a connector / district. Stations sort by real distance from your position and the map shows your dot with an accuracy circle.
+4. Ask the Zia Agent (or use a quick chip): *"Nearest CCS2 charger"*, *"Show faulty stations"*, *"Any Tesla Supercharger nearby?"*.
+5. Change a station's state or send driver feedback — faulty stations create tickets and the agent reroutes you to the next working charger.
 
-## 4. Solution Overview
+## GPS module (`api/gpstracker.js`)
 
-An AI agent (Zia Agent) that helps drivers find **nearby, currently working** charging stations that match their car's connector, and automatically reroutes them if a station fails. Faults raise alerts and tickets for the station operator.
+A single ES-module JS file with JSDoc types (`GpsPosition`, `GpsPermissionState`, `GpsPositionOptions`, `GpsError`) — no separate `.d.ts` needed; the TypeScript page consumes those types directly.
 
-**What makes it different**
-- Live reliability check, not just a map of locations
-- Automatic rerouting when a station is faulty
-- Automatic operator fault tickets
-- Driver reports add a second source of truth
+| Function | What it does |
+| --- | --- |
+| `isGeolocationSupported()` | Window / navigator / `geolocation` guards (SSR-safe) |
+| `getGpsPermissionState()` | Reads `navigator.permissions.query({ name: "geolocation" })` → `granted`, `prompt`, `denied`, `unsupported`, `unknown` (never prompts) |
+| `getCurrentPosition(options)` | Promise for one fix; triggers the browser prompt on first use |
+| `watchPosition(onUpdate, onError, options)` | Starts tracking, returns `watchId`; re-checks permission every 5 s. If denied → clears timer + `navigator.geolocation.clearWatch(watchId)` → `onError(GpsError { code: 1 })` |
+| `clearWatch(watchId)` | Stops the browser watch and its permission timer via the `activeWatches` registry |
+| `startGpsTracking(onUpdate, onError, options)` | Orchestrates: support check → permission read → first fix → watch → returns `{ first, watchId }` |
 
----
+**Data stays in the browser** — coordinates are only kept in React state (`driverLat`, `driverLng`, `accuracy`); nothing is uploaded. Geolocation requires `localhost` or HTTPS.
 
-## 5. How Station Status Is Known
+Flow diagrams:
 
-1. **Control page (demo):** a web page where you set each station's status (Available, Charging, Faulty, Offline). The agent reads this live.
-2. **IoT heartbeat (optional):** simulated chargers send status to Zoho IoT. No signal for X minutes means Offline.
-3. **Driver reports:** drivers mark "Worked" or "Not working". Several recent negative reports flag the station.
-4. **Future/real world:** real chargers connect through APIs or OCPP; public data sources (e.g. Open Charge Map) can supply location data. Check their terms.
+- `docs/gps-flow.png` — permission → first fix → watch → 5 s poll → auto stop
+- `docs/handle-gps-toggle-flow.png` — what `handleGpsToggle()` does with the returned values and errors
 
-> **Note for submission:** station data in the demo is simulated. The design is built to connect to real chargers later. State this clearly in the description and demo.
+## Tech stack
 
----
+- **Next.js 16** (App Router, Turbopack)
+- **React 19** + **TypeScript 5.9** (strict)
+- **Tailwind CSS 4**
+- **Leaflet 1.9** + Esri World Street Map tiles
+- **Browser Geolocation & Permissions APIs**
+- **Playwright** for browser verification/screenshots
 
-## 6. Agent Flow
+## Getting started
 
-1. Driver shares location and car connector type (CCS2, Type 2, CHAdeMO, etc.).
-2. Agent queries stations that are **working and free** near the driver.
-3. Agent replies with distance, price, power (kW), connector match and a map link.
-4. If the driver reports the station is faulty (or status changes), agent suggests the next best station.
-5. Fault report creates a ticket or Cliq alert for the operator.
-6. Complex or unresolved cases are handed to a human.
+Requirements: Node.js 20.9+ and npm.
 
----
+```bash
+npm install
+npm run dev          # http://localhost:3000
+```
 
-## 7. Zoho Stack
+Production:
 
-| Product | Role |
-|---|---|
-| Zia Agents | Driver-facing assistant |
-| Creator | Stations, reports and tickets database + station control page |
-| Catalyst | "Nearest working station" logic, heartbeat timeout |
-| IoT (optional) | Simulated live charger status |
-| Cliq / Desk | Operator fault alerts and repair tickets |
-| CRM (optional) | Driver and operator records |
+```bash
+npm run build
+npm start -- -p 3010   # http://localhost:3010
+```
 
----
+> Open the site on `localhost` or HTTPS — browsers block geolocation on plain HTTP.
 
-## 8. Data Model (Creator)
+### Scripts
 
-**Stations**
-- Station ID, Name, Operator
-- Latitude, Longitude, Address
-- Connector types, Power (kW), Price per kWh
-- Status (Available / Charging / Faulty / Offline)
-- Last updated / last heartbeat
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start development server |
+| `npm run build` | Production build + TypeScript check |
+| `npm start` | Start production server |
+| `npm run screenshots` | Playwright screenshots of home + map + agent (`scripts/screenshot.mjs`) |
+| `node scripts/responsive-audit.mjs` | Overflow / console-error audit on phone, iPad and desktop viewports |
+| `node scripts/test-permission-revoke.mjs` | Simulates revoking location mid-watch → checks auto stop + UI reset |
 
-**Drivers**
-- Name, Email, Phone
-- Vehicle model, Connector type
+## Project structure
 
-**Reports**
-- Station (lookup), Driver (lookup)
-- Worked? (Yes/No), Comment, Photo (optional), Time
+```text
+ev_charger_station/
+├── api/
+│   └── gpstracker.js          # GPS helper (permission, fix, watch, 5 s polling)
+├── app/
+│   ├── page.tsx               # Home / intro page
+│   ├── ev-stations/page.tsx   # Live map, stations, Zia Agent, tickets
+│   ├── layout.tsx
+│   ├── globals.css            # Tailwind + Leaflet/marker styles
+│   └── icon.svg
+├── docs/                      # Flow diagrams (HTML source + PNG)
+├── scripts/                   # Screenshot, responsive audit, permission test
+├── screenshots/               # App screenshots & device previews
+├── package.json               # Next, React, Leaflet, Playwright
+├── postcss.config.mjs         # Tailwind v4 PostCSS
+├── tsconfig.json
+└── LICENSE                    # MIT
+```
 
-**Tickets**
-- Station (lookup), Issue description
-- Source (Auto / Driver report)
-- Assigned technician, Status (Open / In progress / Resolved)
+## Demo data note
 
----
+Station data in this demo is **simulated** (7 stations with mixed statuses, coordinates around Singapore). The design is built to connect to real chargers through OCPP or public APIs later.
 
-## 9. Key Logic (Deluge / Catalyst functions)
+## Roadmap ideas
 
-- **findNearestWorkingStation(lat, long, connector):** filters stations by status and connector, sorts by distance, returns the top results.
-- **updateStationStatus(stationId, status):** used by the control page; stamps last updated time.
-- **checkHeartbeat():** scheduled function marking stations Offline if no signal for X minutes.
-- **createFaultTicket(stationId, source):** triggered when status becomes Faulty or reports exceed a threshold.
-- **notifyOperator(stationId):** posts to Cliq or creates a Desk ticket.
+- Real charger / OCPP integration and operator accounts
+- Server-side persistence for stations, reports and tickets
+- `PermissionStatus.onchange` listener alongside the 5 s poll
+- Standalone TypeScript source for the GPS helper (currently JSDoc-typed JS)
 
----
+## License
 
-## 10. Station Control Page (Demo Tool)
-
-A simple Creator page listing all stations with a status dropdown or buttons. Changing a status:
-1. Updates the Stations record.
-2. Triggers a workflow that alerts the operator if the status is Faulty.
-3. Immediately affects the agent's next answer.
-
----
-
-## 11. Demo Script (2-3 minutes)
-
-1. State the problem in one sentence.
-2. Driver asks the agent for the nearest charger. Agent suggests Station A.
-3. On the control page, switch Station A to **Faulty**.
-4. Driver asks again. Agent suggests Station B and explains why.
-5. Show the operator alert in Cliq and the auto-created ticket.
-6. Show a driver report ("Not working") affecting a station.
-7. Close with impact: fewer wasted trips, faster repairs. Mention real-charger path (OCPP/APIs).
-
----
-
-## 12. Judging Checklist
-
-- [ ] **Problem statement and use case:** clear, real-world
-- [ ] **Solution scope:** end-to-end flow works
-- [ ] **Compulsory sample data:** about 10 stations with mixed statuses, 5 drivers, sample reports and tickets
-- [ ] **Presentation and recorded demo:** clear, short, shows rerouting
-- [ ] **Product flow diagram:** agent, Creator, Catalyst, Cliq/Desk, status sources
-- [ ] **UI/UX:** clean control page and clear agent replies
-- [ ] **Innovation and creativity:** live reliability check plus auto tickets
-- [ ] **Originality:** built fresh during the hackathon, not submitted elsewhere
-- [ ] **Rate of completion:** working MVP
-
----
-
-## 13. Timeline
-
-**Dec 17 - Jan 3 (preparation)**
-- Finalize idea and data model on paper
-- Study Zia Agents, Creator, Deluge and Cliq basics
-- Prepare sample data list and 10 sample driver conversations
-- Draft the flow diagram
-
-**Jan 4 - Jan 10:** Creator app, forms and sample data
-**Jan 11 - Jan 17:** Control page, Catalyst/Deluge logic
-**Jan 18 - Jan 24:** Zia Agent setup, tools and conversations
-**Jan 25 - Jan 28:** Alerts, tickets, testing, fixes
-**Jan 29 - Jan 31:** Record demo, finalize docs, **submit early**, back up work
-
----
-
-## 14. Risks and Mitigations
-
-| Risk | Mitigation |
-|---|---|
-| Idea looks like existing EV apps | Emphasize live status check, auto rerouting and operator tickets |
-| WhatsApp channel setup issues | Use web chat as the main channel; WhatsApp only as a bonus |
-| Real charger data unavailable | Use simulated stations and explain the real-world path |
-| Running out of time | Build the core flow first, polish later |
-| Losing work after deadline | Export/copy work before access ends |
-
----
-
-## 15. Useful Links
-
-- Hackathon page: https://community.zoho.com/developer/hackathon/2026/
-- Terms: https://community.zoho.com/developer/hackathon/2026/terms.html
-- Zia Agents resources: https://www.zoho.com/agents/resources/
-- Contact: zdc@zohocorp.com
+MIT — see [LICENSE](LICENSE). © 2026 Jesteen.
