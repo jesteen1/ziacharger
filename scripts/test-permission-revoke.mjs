@@ -13,6 +13,25 @@ const context = await browser.newContext({
   geolocation: { latitude: 1.2955, longitude: 103.8465, accuracy: 25 },
 });
 
+// The customer app now requires a logged-in user — set a demo session for these checks.
+await context.addInitScript(() => {
+  try {
+    if (!localStorage.getItem("ziacharger-session-v1")) {
+      localStorage.setItem(
+        "ziacharger-session-v1",
+        JSON.stringify({
+          id: "audit_user",
+          name: "Audit User",
+          email: "audit@ziacharger.test",
+          role: "user",
+          emailVerified: true,
+          createdAt: new Date().toISOString(),
+        })
+      );
+    }
+  } catch {}
+});
+
 await context.addInitScript(() => {
   window.__forceDenied = false;
   window.__clearWatchCalls = 0;

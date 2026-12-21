@@ -1,26 +1,26 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { resendOtp, verifyOtp, type AuthUser } from "@/api/authStore";
+import { resendOtp, verifyOtp, type AuthUser } from "@/app/api/authStore";
 
 interface VerifyOtpFormProps {
   email: string;
-  initialOtp: string;
   initialExpiresAt: number;
+  initialEmailed: boolean;
   onVerified: (user: AuthUser) => void;
   onBack: () => void;
 }
 
 export default function VerifyOtpForm({
   email,
-  initialOtp,
   initialExpiresAt,
+  initialEmailed,
   onVerified,
   onBack,
 }: VerifyOtpFormProps) {
   const [code, setCode] = useState("");
-  const [otp, setOtp] = useState(initialOtp);
   const [expiresAt, setExpiresAt] = useState(initialExpiresAt);
+  const [emailed, setEmailed] = useState(initialEmailed);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
@@ -62,8 +62,8 @@ export default function VerifyOtpForm({
     setResending(true);
     try {
       const challenge = await resendOtp(email);
-      setOtp(challenge.otp);
       setExpiresAt(challenge.expiresAt);
+      setEmailed(challenge.emailed);
       setNow(Date.now());
       setCode("");
     } catch (err) {
@@ -79,28 +79,47 @@ export default function VerifyOtpForm({
         <span className="text-xs font-mono uppercase text-emerald-400">Verify email</span>
         <h2 className="text-2xl font-bold text-white mt-1">Enter your OTP</h2>
         <p className="text-xs text-slate-400 mt-1">
-          We sent a 6-digit code to <span className="text-slate-200 font-medium">{email}</span>.
+          {emailed ? (
+            <>
+              We sent a 6-digit code to{" "}
+              <span className="text-slate-200 font-medium">{email}</span>.
+            </>
+          ) : (
+            <>
+              Enter the 6-digit code sent to{" "}
+              <span className="text-slate-200 font-medium">{email}</span>.
+            </>
+          )}
         </p>
       </div>
 
-      <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-[11px] text-amber-200 leading-relaxed">
-        <span className="font-semibold">Demo mode:</span> email delivery isn&apos;t connected yet,
-        so no real email is sent. Your OTP is{" "}
-        <span
-          data-testid="demo-otp"
-          className="font-mono tracking-[0.25em] text-amber-100 text-sm align-middle"
+      {emailed ? (
+        <div
+          data-testid="email-sent-notice"
+          className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-[11px] text-emerald-200 leading-relaxed"
         >
-          {otp}
-        </span>{" "}
-        ·{" "}
-        {expired ? (
-          <span className="text-rose-300">expired — resend a new code</span>
-        ) : (
-          <>
-            valid for {mins}:{String(secs).padStart(2, "0")}
-          </>
-        )}
-      </div>
+          <span className="font-semibold">Check your inbox:</span> code sent to {email}. It
+          expires in{" "}
+          {expired ? (
+            <span className="text-rose-300">this moment — resend a new code</span>
+          ) : (
+            <>
+              {mins}:{String(secs).padStart(2, "0")}
+            </>
+          )}
+          . Check spam if you don&apos;t see it.
+        </div>
+      ) : (
+        <div
+          data-testid="email-failed-notice"
+          role="alert"
+          className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-[11px] text-amber-200 leading-relaxed"
+        >
+          <span className="font-semibold">Email not sent:</span> we couldn&apos;t send the
+          verification code to {email}. Tap <span className="font-semibold">Resend code</span>{" "}
+          to try again. For security, the code is never shown on screen.
+        </div>
+      )}
 
       {error && (
         <div

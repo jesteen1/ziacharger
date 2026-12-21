@@ -23,6 +23,33 @@ page.on("console", (msg) => {
 });
 page.on("pageerror", (err) => errors.push(String(err)));
 
+// SMTP is not reachable from this sandbox — intercept the OTP email request.
+// The test reads the code from the request body; the UI must never display it.
+const sends = [];
+await page.route("**/api/otp/send", async (route) => {
+  let body = {};
+  try {
+    body = JSON.parse(route.request().postData() || "{}");
+  } catch {}
+  sends.push({ email: body.email, otp: body.otp });
+  await route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ sent: true }),
+  });
+});
+const latestOtp = (email) =>
+  [...sends].reverse().find((s) => s.email === email)?.otp ?? null;
+
+async function waitForNewOtp(email, previous) {
+  for (let i = 0; i < 80; i += 1) {
+    const current = latestOtp(email);
+    if (current && current !== previous) return current;
+    await page.waitForTimeout(100);
+  }
+  return latestOtp(email);
+}
+
 const email = "jesteen.demo@ziacharger.app";
 const emailB = "unverified.demo@ziacharger.app";
 const password = "Charge123!";
@@ -58,9 +85,14 @@ const mismatchError = await page.locator('main [role="alert"]').innerText();
 await page.fill("#signup-confirm", password);
 await page.getByRole("button", { name: "Create account" }).click();
 await page.waitForSelector("#otp-code", { timeout: 30000 });
+await page.waitForSelector('[data-testid="email-sent-notice"]', { timeout: 10000 });
 await page.waitForTimeout(300);
 const verifyHeading = await page.getByRole("heading", { name: "Enter your OTP" }).innerText();
-const otpDisplay = await page.getByTestId("demo-otp").innerText();
+const otpSignup = latestOtp(email);
+const demoOtpCount = await page.getByTestId("demo-otp").count();
+const bodyTextOtpStep = await page.locator("body").innerText();
+const otpShownOnScreen = otpSignup ? bodyTextOtpStep.includes(otpSignup) : false;
+const checkInboxNotice = await page.getByTestId("email-sent-notice").isVisible();
 const afterSignupBeforeVerify = await page.evaluate(() => {
   const users = JSON.parse(localStorage.getItem("ziacharger-users-v1") || "[]");
   return {
@@ -68,6 +100,7 @@ const afterSignupBeforeVerify = await page.evaluate(() => {
     emailVerified: users[0]?.emailVerified,
     hasOtpHash: typeof users[0]?.otpHash === "string" && users[0].otpHash.startsWith("$2"),
     hasSession: Boolean(localStorage.getItem("ziacharger-session-v1")),
+    role: users[0]?.role,
   };
 });
 await page.screenshot({ path: path.join(outDir, "auth-verify-otp.png"), fullPage: true });
@@ -79,7 +112,7 @@ await page.waitForTimeout(300);
 const wrongOtpError = await page.locator('main [role="alert"]').innerText();
 
 // Correct OTP → session + redirect
-await page.fill("#otp-code", otpDisplay);
+await page.fill("#otp-code", otpSignup);
 await page.getByRole("button", { name: "Verify email" }).click();
 await page.waitForURL("**/ev-stations", { timeout: 30000 });
 await page.waitForSelector(".leaflet-container", { timeout: 30000 });
@@ -138,21 +171,26 @@ await page.fill("#signup-password", password);
 await page.fill("#signup-confirm", password);
 await page.getByRole("button", { name: "Create account" }).click();
 await page.waitForSelector("#otp-code", { timeout: 30000 });
+await page.waitForSelector('[data-testid="email-sent-notice"]', { timeout: 10000 });
 
 await page.goto(`${baseUrl}/login`, { waitUntil: "networkidle", timeout: 90000 });
 await page.fill("#login-email", emailB);
 await page.fill("#login-password", password);
 await page.getByRole("button", { name: "Log in", exact: true }).click();
 await page.waitForSelector("#otp-code", { timeout: 30000 });
+await page.waitForSelector('[data-testid="email-sent-notice"]', { timeout: 10000 });
 await page.waitForTimeout(300);
 const unverifiedLoginShowsOtp = await page.getByRole("heading", { name: "Enter your OTP" }).isVisible();
-const otpB = await page.getByTestId("demo-otp").innerText();
+const otpB = latestOtp(emailB);
 
 // Resend code generates a new challenge (still a valid 6-digit code)
 await page.getByRole("button", { name: "Resend code" }).click();
-await page.waitForTimeout(500);
-const otpBResent = await page.getByTestId("demo-otp").innerText();
-const resendOk = /^\d{6}$/.test(otpBResent);
+const otpBResent = await waitForNewOtp(emailB, otpB);
+await page.waitForTimeout(300);
+const resendOk = /^\d{6}$/.test(otpBResent ?? "");
+const resendNoticeVisible = await page.getByTestId("email-sent-notice").isVisible();
+const bodyTextResend = await page.locator("body").innerText();
+const resendOtpShownOnScreen = otpBResent ? bodyTextResend.includes(otpBResent) : false;
 
 await page.fill("#otp-code", otpBResent);
 await page.getByRole("button", { name: "Verify email" }).click();
@@ -180,7 +218,16 @@ console.log(
       signupHeading,
       mismatchError,
       verifyHeading,
-      otpFormatOk: /^\d{6}$/.test(otpDisplay),
+      emailOnly: {
+        demoOtpElementCount: demoOtpCount,
+        checkInboxNotice,
+        otpShownOnScreen,
+        resendNoticeVisible,
+        resendOtpShownOnScreen,
+        otpFormatOk: /^\d{6}$/.test(otpSignup ?? ""),
+        resendOk,
+        otpChanged: otpB !== otpBResent,
+      },
       afterSignupBeforeVerify,
       wrongOtpError,
       headerAfterVerify,
@@ -191,9 +238,6 @@ console.log(
       loggedInCard,
       unverifiedLogin: {
         showsOtp: unverifiedLoginShowsOtp,
-        initialOtpFormatOk: /^\d{6}$/.test(otpB),
-        resendOk,
-        otpChanged: otpB !== otpBResent,
         flowOk: unverifiedLoginFlowOk,
       },
       mobileOverflow,

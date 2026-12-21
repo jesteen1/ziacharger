@@ -16,14 +16,15 @@ ziacharger shows **live station status**, tracks your real position with browser
 
 ## Features
 
-- **Live GPS with real permission handling** — browser Geolocation via `api/gpstracker.js`: permission state read, prompt on first fix, continuous watch, 5-second permission polling and automatic `clearWatch` + UI reset when permission is revoked.
+- **Live GPS with real permission handling** — browser Geolocation via `app/api/gpstracker.js`: permission state read, prompt on first fix, continuous watch, 5-second permission polling and automatic `clearWatch` + UI reset when permission is revoked.
 - **Interactive map** — Leaflet map with Esri street tiles, colour-coded station pins, popups, auto-fit bounds, "My location" recenter, driver dot + accuracy circle.
 - **Station status control (maintenance only)** — Available / Charging / Faulty / Offline. Only the maintenance team changes a station's state (from the maintenance console at `/maintenance`); changes update map pins, the station list and the agent's answers.
 - **Zia Agent assistant** — ranks stations by distance and connector (CCS2, Type 2, CHAdeMO, Tesla Supercharger); understands connector and district names in plain text.
-- **Driver reports** — 👍 Worked / 👎 Broken. Ten broken reports automatically flip an Available/Charging station to Faulty and open a repair ticket.
-- **Accounts & OTP verification** — signup/login pages with bcrypt passwords, a `role` field (`user` default) and a 6-digit email OTP verification step.
-- **Automatic repair tickets** — Faulty / Offline stations create tickets. The maintenance console manages them (Start repair / Mark resolved / Reopen); the customer page shows tickets read-only.
-- **Maintenance console** — dedicated staff page at `/maintenance`: repair tickets, broken-report list and station state control.
+- **Driver reports (logged-in, 50 m GPS check)** — 👍 Worked / 👎 Broken. A broken report counts only when the user's live GPS is within **50 m** of the charger. Ten counted broken reports flip an Available/Charging station to Faulty and open a repair ticket raised by the **last reporter**.
+- **Accounts & email OTP** — signup/login pages with bcrypt passwords and a 6-digit OTP sent by email (never shown on screen). Login is required to use the customer app; roles: `user` (default) and `maintenance`.
+- **Ticket ownership** — customers see only tickets they raised (**My Raised Tickets**) with live status and a thank-you once closed. Hovering any ticket shows `Raised by: Customer/Staff — name`.
+- **Maintenance console (role-gated)** — `/maintenance` requires a logged-in `maintenance` account: all repair tickets, broken-report list, station state control, GPS-required ticket closure and a closure log. Closing saves the staff name, email, time and live GPS location, sets the station back to Available, and sends a thank-you email to the customer who raised it.
+- **Maintenance signup gate** — separate `/maintenance/signup` page: the admin password is verified on the server against env `MAINTENANCE_PASS` before a `maintenance` account can be created.
 - **Responsive UI** — verified for phones (360 / 390 px), iPad (768 / 1024 px) and desktop (1440 px).
 
 | Map with live GPS | Zia Agent chat |
@@ -32,16 +33,18 @@ ziacharger shows **live station status**, tracks your real position with browser
 
 ![Maintenance console](screenshots/maintenance-console.png)
 
+Two-pane demo video (customer + maintenance): `screenshots/demo/ev-station-two-tabs.mp4` (74 s, 1920×1080).
+
 ## How it works
 
-1. Open the home page (`/`) and click **Open Live Map & GPS** → `/ev-stations`.
+1. Create an account at `/signup` (OTP sent by email) and log in — the customer app (`/ev-stations`) requires login. Maintenance staff create their account at `/maintenance/signup` after the admin-password check.
 2. Click **Enable Live GPS** — the browser asks for location permission; `getCurrentPosition()` returns the first fix and `watchPosition()` starts sending live updates.
 3. Pick a connector / district. Stations sort by real distance from your position and the map shows your dot with an accuracy circle.
 4. Ask the Zia Agent (or use a quick chip): *"Nearest CCS2 charger"*, *"Show faulty stations"*, *"Any Tesla Supercharger nearby?"*.
-5. Send driver feedback — report a charger as worked or broken. Ten broken reports flag the station as Faulty and open a repair ticket.
-6. Maintenance staff open **Maintenance** (`/maintenance`) to work repair tickets (Open → In Progress → Resolved), review the broken-report list and set station states. Only this page can change a station's state.
+5. Send driver feedback — 👍 Worked or 👎 Broken. Broken needs a live GPS fix **within 50 m** of the charger to count; the 10th counted broken report flags the station as Faulty and opens a ticket in the last reporter's name.
+6. Maintenance staff open **Maintenance** (`/maintenance`) to work tickets: Start repair → **Close ticket** (live GPS required; saves their name, email, time and location), review the closure log and broken reports, and set station states. Only this page can change a station's state.
 
-## GPS module (`api/gpstracker.js`)
+## GPS module (`app/api/gpstracker.js`)
 
 A single ES-module JS file with JSDoc types (`GpsPosition`, `GpsPermissionState`, `GpsPositionOptions`, `GpsError`) — no separate `.d.ts` needed; the TypeScript page consumes those types directly.
 
@@ -63,22 +66,35 @@ Flow diagrams:
 
 ## Maintenance console (`/maintenance`)
 
-- **Repair tickets** — filter All / Open / In Progress / Resolved; actions: Start repair, Mark resolved, Reopen.
-- **Broken report list** — recent driver "broken" reports with each station's count out of 10.
-- **Station state control** — change any station's state; setting Faulty or Offline creates a repair ticket automatically.
-- **Shared demo data** — the customer page (read-only tickets, feedback buttons) and this console share state via `api/evStore.ts` + `localStorage` (key `ziacharger-demo-v1`). "Reset demo data" restores the initial state.
-- **Demo note** — the maintenance console is not yet role-gated in this MVP (anyone with the URL can open `/maintenance`); the `maintenance` role exists in the auth store for future gating.
+- **Role-gated** — only a logged-in user with role `maintenance` sees the console. Guests get "Maintenance login required"; normal users get "Maintenance team access only" (no ticket list rendered).
+- **Repair tickets** — filter All / Open / In Progress / Resolved. Hovering (or the small line on) a card shows `Raised by: Customer — name`, `Raised by: Staff — name`, or `Raised by: Demo data`.
+- **Close ticket** — only a maintenance user can close. A live GPS fix is required first: if location is blocked/denied, an alert tells them to allow location and the ticket stays open. On success the ticket becomes `Resolved` with `closedByName`, `closedByEmail`, `closedAt`, `closeLat/closeLng/closeAccuracy`, and the station is automatically set back to **Available** (unless another unresolved ticket exists for that station). Reopen clears the closure audit.
+- **Closure log** — section listing closed tickets with who closed it, their email, time and GPS location (Google Maps link) + thank-you email status.
+- **Broken report list** — recent "broken" reports with reporter name and distance from the charger.
+- **Station state control** — change any station's state; setting Faulty or Offline creates a repair ticket attributed to the logged-in staff member (`raiserType: "staff"`).
+- **Shared data** — customer page and console share `app/api/evStore.ts` state — MongoDB when `MONGODB_URL` is set/reachable, otherwise `localStorage` (`ziacharger-demo-v1`). "Reset demo data" restores the initial state.
 
-## Authentication (`/signup`, `/login`)
+## Ticket lifecycle, GPS rules & customer view
 
-- **Signup** creates the account in an unverified state → shows a **6-digit OTP** step → account goes live only after OTP verification.
-- **OTP rules**: stored as a bcrypt hash, **10-minute expiry**, max **5** wrong attempts, **Resend code** generates a fresh OTP (new expiry/attempts).
-- **Demo mode OTP**: no email provider is connected yet, so the code is shown on-screen in an amber "Demo mode" box with a countdown. Real inbox delivery needs an SMTP/Resend-style provider + server route.
-- **Login**: bcrypt password check; if the email is not verified it switches to the OTP form automatically.
+- **Login required (role `user` only)** — `/ev-stations` renders a login gate for guests and a wrong-role error for maintenance accounts (no data shown, link to the Maintenance Console); every report is tied to the logged-in user's name/email.
+- **50 m rule** — `REPORT_RADIUS_M = 50` in `app/api/evStore.ts`. A Broken report calls `getCurrentPosition()` and is only accepted when the reporter is within 50 m of the station's coordinates; otherwise it is rejected with the measured distance (e.g. "about 200 m away").
+- **Threshold & ownership** — `BROKEN_REPORT_THRESHOLD = 10`. When the 10th counted broken report arrives on an Available/Charging station, it flips to Faulty and creates a Driver Report ticket with `raiserType: "customer"`, `raiserName`, `raiserEmail` = the last reporter.
+- **Customer view** — the right column shows **My Raised Tickets (N)** filtered to the logged-in user's email; other users' tickets and staff tickets are hidden. A resolved own ticket shows "🙌 Thank you! Your report helped us fix this charger". The browser title attribute holds the raiser label (hover tooltip).
+- **Auto-Available on close** — `closeTicket()` sets the station's status back to `Available` (and `lastUpdated`), but only when no other unresolved ticket remains for that station. Works for both customer-raised and staff-raised tickets. Manual state changes (Offline etc.) remain maintenance-only.
+- **Thank-you after close** — when maintenance closes a customer-raised ticket, the customer sees the thank-you in-app and the console automatically calls `POST /api/notify`, which emails a thank-you via the shared Nodemailer helper (`app/api/mailer.ts`) and marks `thankYouSent`. If the email fails the closure still succeeds (in-app thank-you remains).
+
+## Authentication (`/signup`, `/login`, `/maintenance/signup`)
+
+- **Signup** (`/signup`) creates the account in an unverified state → **6-digit OTP** step → account goes live only after OTP verification. Every normal signup gets role `user`.
+- **OTP rules**: stored as a bcrypt hash, **10-minute expiry**, max **5** wrong attempts, **Resend code** generates a fresh OTP (new expiry/attempts). The plain OTP is never returned to the UI or shown on screen.
+- **Email-only OTP** — `signUp`/`resendOtp` call `POST /api/otp/send` (Nodemailer + Gmail SMTP). The form only says "Check your inbox" with a countdown. If sending fails (not configured / SMTP error) it shows "Email not sent — tap Resend code" and never reveals a code.
+- **Maintenance signup** (`/maintenance/signup`) — Step 1 asks for the maintenance access password, verified on the server by `POST /api/auth/maintenance` against env `MAINTENANCE_PASS` (timing-safe compare, rate-limited 5 attempts / 10 min / IP). Only after `{ok:true}` does Step 2 (name/email/password + email OTP) appear; the account is created with role `maintenance` and lands on `/maintenance`. Maintenance accounts cannot open the customer portal (`/ev-stations` shows a wrong-role error with no data). Wrong password → error, no account.
+- **Login** (`/login`): bcrypt password check; unverified emails switch to the OTP form (re-sends a fresh code); maintenance users are redirected to `/maintenance`, users to `/ev-stations`.
+- **Access control (demo, client-side)** — `/ev-stations` requires a logged-in **`user`** account. A `maintenance` account opening it gets a **"Wrong role — maintenance account"** screen with no map, station or ticket data and a link to `/maintenance`. `/maintenance` requires role `maintenance` (guests and normal users are blocked). API routes remain demo-level (no server session), see caveats.
 - **Passwords**: stored only as bcrypt hashes (`bcryptjs`, 10 rounds) — no salt field, no plaintext.
-- **Roles**: `user` (default for every signup) and `maintenance` (reserved for the maintenance team — not assignable from signup yet).
+- **Roles**: `user` (default) and `maintenance` (created only through the gated `/maintenance/signup` flow).
 - **Storage**: demo localStorage (`ziacharger-users-v1`, `ziacharger-session-v1`) — browser-only demo auth, not production security.
-- Screenshots: `screenshots/auth-login.png`, `screenshots/auth-signup.png`, `screenshots/auth-verify-otp.png`.
+- Screenshots: `screenshots/auth-login.png`, `screenshots/auth-signup.png`, `screenshots/auth-verify-otp.png`, `screenshots/maintenance-gate.png`, `screenshots/maintenance-signup-step2.png`, `screenshots/ticket-lifecycle-my-raised.png`, `screenshots/ticket-lifecycle-closure-log.png`, `screenshots/customer-portal-wrong-role.png`.
 
 ## Tech stack
 
@@ -87,6 +103,7 @@ Flow diagrams:
 - **Tailwind CSS 4**
 - **Leaflet 1.9** + Esri World Street Map tiles
 - **bcryptjs** (password hashing in the demo auth store)
+- **Mongoose 9 / MongoDB (optional)** — models in `app/models/` + `app/api/db` route; automatic localStorage fallback
 - **Browser Geolocation & Permissions APIs**
 - **Playwright** for browser verification/screenshots
 
@@ -118,33 +135,51 @@ npm start -- -p 3010   # http://localhost:3010
 | `npm run screenshots` | Playwright screenshots of home + map + agent (`scripts/screenshot.mjs`) |
 | `node scripts/responsive-audit.mjs` | Overflow / console-error audit on phone, iPad and desktop viewports |
 | `node scripts/test-permission-revoke.mjs` | Simulates revoking location mid-watch → checks auto stop + UI reset |
-| `node scripts/test-maintenance-flow.mjs` | E2E: 10 broken reports → Faulty + ticket, maintenance ticket/state actions, persistence |
-| `node scripts/test-auth-pages.mjs` | E2E: signup → OTP verification → login/logout, bcrypt + role storage checks |
+| `node scripts/test-auth-pages.mjs` | E2E: signup → email OTP → login/logout, bcrypt + role storage; OTP never shown on screen (mail request intercepted for the code) |
+| `node scripts/test-maintenance-signup.mjs` | Admin-password gate (wrong rejected / right unlocks), maintenance signup → role `maintenance`, normal user blocked, logged-out gates |
+| `node scripts/test-ticket-lifecycle.mjs` | E2E: 50 m GPS rule (200 m ignored), 10 reports → Faulty + ticket by last reporter, My Raised Tickets filtering, hover labels, GPS-blocked close rejected, close audit + closure log, thank-you email + in-app thank-you, staff ticket attribution |
+| `node scripts/test-otp-emailed-ui.mjs` | Mocked email-success UI check: "Check your inbox", no demo code, verify + redirect |
+| `node scripts/test-otp-email.mjs` | Real Gmail E2E (needs SMTP egress): signup sends email, waits for `/tmp/zia-otp-code.txt` with the code, verifies |
+| `BASE_URL=... node scripts/demo-two-tabs.mjs` | Records the two-pane demo video (left: customer, right: maintenance; needs a MongoDB-backed server) → `screenshots/demo/ev-station-two-tabs.mp4` |
 
 ## Project structure
 
 ```text
 ev_charger_station/
-├── api/
-│   ├── gpstracker.js         # GPS helper (permission, fix, watch, 5 s polling)
-│   ├── evStore.ts            # Demo store: stations, tickets, reports, 10-report threshold
-│   └── authStore.ts          # bcrypt users, roles, OTP hashing/expiry, session
+├── db.js                      # Server-only Mongoose connect() + verifyMongoConnection() ping (MONGODB_URL)
 ├── app/
-│   ├── page.tsx               # Home / intro page
-│   ├── ev-stations/page.tsx   # Customer page: live map, stations, Zia Agent, read-only tickets
-│   ├── maintenance/page.tsx   # Maintenance: repair tickets, broken list, station states
-│   ├── login/page.tsx         # Login (+ OTP step for unverified accounts)
-│   ├── signup/page.tsx        # Signup + OTP email verification
+│   ├── models/
+│   │   ├── Station.ts         # stations — charger records
+│   │   ├── Ticket.ts          # tickets — repair tickets
+│   │   ├── DriverReport.ts    # driverreports — worked/broken driver reports
+│   │   ├── User.ts            # users — person/account (bcrypt hash, role, OTP fields)
+│   │   └── index.ts           # re-exports all models
+│   ├── api/
+│   │   ├── db/route.ts        # GET/PUT /api/db → await connect() + Mongoose models
+│   │   ├── otp/send/route.ts  # POST /api/otp/send → Gmail SMTP OTP email (Nodemailer)
+│   │   ├── auth/maintenance/route.ts  # POST /api/auth/maintenance → env MAINTENANCE_PASS check
+│   │   ├── notify/route.ts    # POST /api/notify → thank-you email after a ticket is closed
+│   │   ├── mailer.ts          # Shared server Nodemailer Gmail transport + sendMail()
+│   │   ├── authStore.ts       # bcrypt users, roles, OTP hashing/expiry, session (localStorage)
+│   │   ├── evStore.ts         # Stations, tickets, reports — MongoDB if connected, else localStorage
+│   │   └── gpstracker.js      # GPS helper (permission, fix, watch, 5s polling)
 │   ├── components/
 │   │   ├── AuthNav.tsx        # Log in / Sign up / user chip + Log out
-│   │   └── VerifyOtpForm.tsx  # 6-digit OTP input, demo code, countdown, resend
+│   │   └── VerifyOtpForm.tsx  # 6-digit OTP input, inbox / not-sent notice, countdown, resend
+│   ├── page.tsx               # Home / intro page
+│   ├── ev-stations/page.tsx   # Customer page: live map, stations, Zia Agent, read-only tickets
+│   ├── maintenance/page.tsx   # Maintenance: role gate, tickets (GPS close), closure log, station states
+│   ├── maintenance/signup/page.tsx  # Gate admin password → staff account signup + OTP
+│   ├── login/page.tsx         # Login (+ OTP step for unverified accounts)
+│   ├── signup/page.tsx        # Signup + email OTP verification (role user)
 │   ├── layout.tsx
 │   ├── globals.css            # Tailwind + Leaflet/marker styles
 │   └── icon.svg
+├── .env.example               # MONGODB_URL / MONGODB_DB / Gmail OTP sample
 ├── docs/                      # Flow diagrams (HTML source + PNG)
 ├── scripts/                   # Screenshot, responsive audit, permission test
 ├── screenshots/               # App screenshots & device previews
-├── package.json               # Next, React, Leaflet, Playwright
+├── package.json               # Next, React, Leaflet, Mongoose, Nodemailer, Playwright
 ├── postcss.config.mjs         # Tailwind v4 PostCSS
 ├── tsconfig.json
 └── LICENSE                    # MIT
@@ -152,14 +187,39 @@ ev_charger_station/
 
 ## Demo data note
 
-Station data in this demo is **simulated** (7 stations with mixed statuses, coordinates around Singapore). Changes are stored in the browser (`localStorage`, shared between the customer page and maintenance console) — there is no backend yet. The design is built to connect to real chargers through OCPP or public APIs later.
+Station data in this demo is **simulated** (7 stations with mixed statuses, coordinates around Singapore). Changes are stored in the app data store (`app/api/evStore.ts`) — **MongoDB when `MONGODB_URL` is set and reachable, otherwise browser `localStorage`** (shared between the customer page and maintenance console). Auth data (users/session/OTP) stays in `localStorage`. The design is built to connect to real chargers through OCPP or public APIs later.
+
+## MongoDB backend (Mongoose models) + localStorage fallback
+
+- Copy `.env.example` → `.env` (git-ignored) or `.env.local`; set `MONGODB_URL` and optional `MONGODB_DB` (default `ziacharger`).
+- **Connection** — root `db.js` (server-only) exports `connect()`, `verifyMongoConnection()`, `isMongoConfigured()`, `resetMongoConnection()`. `connect()` calls `await mongoose.connect(MONGODB_URL, { dbName })` once (cached); routes call `await connect()` and then Mongoose model methods.
+- **Models** (`app/models/`):
+  - `Station` → `stations` — stationId, name, district, address, lat/lng, connector, powerKw, pricePerKwh, status, lastUpdated, reportsCount
+  - `Ticket` → `tickets` — ticketId, stationId, stationName, issue, source, status, time + raiser (`raiserType`, `raiserName`, `raiserEmail`, `raisedAt`) + closure audit (`closedByName`, `closedByEmail`, `closedAt`, `closeLat`, `closeLng`, `closeAccuracy`, `thankYouSent`)
+  - `DriverReport` → `driverreports` — reportId, stationId, stationName, worked, time + reporter (`reporterName`, `reporterEmail`) + location (`lat`, `lng`, `accuracy`, `distanceMeters`, `counted`)
+  - `User` → `users` — person/account: name, email (unique), role (`user` | `maintenance`), emailVerified, passwordHash (bcrypt, `select:false`), otpHash/otpExpiresAt/otpAttempts
+- `app/api/db/route.ts`: GET/PUT `/api/db` calls `await connect()`; reads with `Station.find()`, `Ticket.find()`, `DriverReport.find()`; writes with `Station.bulkWrite()`, `Ticket.bulkWrite()`, `DriverReport.bulkWrite()` (upserts) + `deleteMany`. Responses keep the same `{ stations, tickets, reports }` shape (custom ids mapped as `id`).
+- First GET on an empty database returns `value: null` → `evStore` PUT seeds the models from the demo state.
+- **Fallback:** if `MONGODB_URL` is missing, connection/ping fails, or a read/write fails → route replies `backend: "local"` and `app/api/evStore.ts` uses its `localStorage` logic (`ziacharger-demo-v1`). localStorage is always kept as a mirror; the client stops retrying remote for that page session after a failure.
+- **Scope:** only `app/api/evStore.ts` uses MongoDB. `app/api/authStore.ts` stays localStorage-only — the `User` model exists but is not wired to auth yet.
+- Demo caveat: `/api/db` has no auth/authorization yet — don't expose it publicly with a production DB.
+
+## Email delivery (OTP + thank-you) — Gmail SMTP
+
+- OTP codes are **never displayed** anywhere in the UI. Verification is email-only.
+- `POST /api/otp/send` (`app/api/otp/send/route.ts`, Node runtime) validates the JSON body (`email`, 6-digit `otp`, optional `name`), rate-limits to **5 requests per email per 10 minutes** (in-memory, best effort), and sends the code through **Nodemailer** using Gmail SMTP (`smtp.gmail.com:465`, secure) via the shared helper `app/api/mailer.ts`.
+- Env keys (in `.env`, git-ignored): `GMAIL_USER` and `GMAIL_APP_PASSWORD` (16-character Google App Password — spaces stripped, stored only in `.env`).
+- Response: `{ sent: true }` on success, `{ sent: false, error }` on validation/config/rate-limit/SMTP failure. The form shows "Check your inbox" (green, countdown) only when `emailed === true`; otherwise "Email not sent — tap Resend code" (amber) and no code.
+- `POST /api/notify` (`app/api/notify/route.ts`): after a maintenance user closes a customer-raised ticket the console calls it with `{ type: "ticket-closed", to, name, stationName, ticketId }`; it sends the automatic thank-you email through the same mailer and the ticket is marked `thankYouSent`. Failures don't block closing.
+- **Admin gate**: `POST /api/auth/maintenance` compares the submitted password with env `MAINTENANCE_PASS` (SHA-256 + `timingSafeEqual`, rate limit 5 attempts / 10 min / IP) and returns only `{ok:true|false}`. `.env` holds the generated 32-char value — never commit `.env`, never put it in memory/docs.
+- SMTP caveat: this sandbox blocks outbound SMTP (25/465/587 → ECONNREFUSED; HTTPS works), so real OTP/thank-you emails cannot be delivered here. Automated tests intercept `/api/otp/send` and `/api/notify`; on an SMTP-capable network the same code sends real mail. If deployment blocks SMTP, swap `mailer.ts` for an HTTPS email API.
 
 ## Roadmap ideas
 
 - Real charger / OCPP integration and operator accounts
-- Server-side persistence for stations, reports and tickets
-- Real email OTP delivery (SMTP/Resend) + server-side auth
-- Role-gated maintenance console (maintenance role vs user role)
+- Protect `/api/db`, `/api/otp/send`, `/api/notify` and `/api/auth/maintenance` with real sessions/ownership; wire auth to the `User` model
+- Server-side auth + shared/durable OTP store (today auth/OTP lives in browser `localStorage`; a devtools user can edit their own role — the admin gate protects the signup flow, not the localStorage role)
+- HTTPS email provider option when SMTP egress is blocked
 - `PermissionStatus.onchange` listener alongside the 5 s poll
 - Standalone TypeScript source for the GPS helper (currently JSDoc-typed JS)
 

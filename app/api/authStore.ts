@@ -141,10 +141,30 @@ async function createOtpChallenge(): Promise<{ otp: string; otpHash: string; exp
   return { otp, otpHash, expiresAt: Date.now() + OTP_TTL_MS };
 }
 
+/** Ask the server to email the OTP via Gmail. Returns false if mail isn't configured/failed. */
+async function deliverOtpEmail(email: string, name: string, otp: string): Promise<boolean> {
+  try {
+    const res = await fetch("/api/otp/send", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, name, otp }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { sent?: boolean };
+    return data.sent === true;
+  } catch {
+    return false;
+  }
+}
+
 export interface SignUpInput {
   name: string;
   email: string;
   password: string;
+  /** Set to "maintenance" only by the admin-password-gated maintenance signup page. */
+  role?: UserRole;
 }
 
 export interface LogInInput {
@@ -153,9 +173,9 @@ export interface LogInInput {
 }
 
 export interface OtpChallenge {
-  /** Demo-only: the plain code for on-screen display (no email provider is connected). */
-  otp: string;
   expiresAt: number;
+  /** True when the code was successfully sent to the user's email via /api/otp/send. */
+  emailed: boolean;
 }
 
 export interface SignUpResult extends OtpChallenge {
@@ -167,7 +187,7 @@ export interface SignUpResult extends OtpChallenge {
  * state and return a 6-digit OTP challenge. The account is activated only by
  * verifyOtp(); no session is started here.
  */
-export async function signUp({ name, email, password }: SignUpInput): Promise<SignUpResult> {
+export async function signUp({ name, email, password, role }: SignUpInput): Promise<SignUpResult> {
   const cleanName = name.trim();
   const cleanEmail = email.trim().toLowerCase();
 
@@ -199,7 +219,7 @@ export async function signUp({ name, email, password }: SignUpInput): Promise<Si
     id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     name: cleanName,
     email: cleanEmail,
-    role: "user",
+    role: normalizeRole(role),
     emailVerified: false,
     createdAt: new Date().toISOString(),
     passwordHash,
@@ -211,10 +231,12 @@ export async function signUp({ name, email, password }: SignUpInput): Promise<Si
   users.push(record);
   writeUsers(users);
 
+  const emailed = await deliverOtpEmail(cleanEmail, cleanName, challenge.otp);
+
   return {
     user: toPublicUser(record),
-    otp: challenge.otp,
     expiresAt: challenge.expiresAt,
+    emailed,
   };
 }
 
@@ -290,7 +312,8 @@ export async function resendOtp(email: string): Promise<OtpChallenge> {
   };
   writeUsers(users);
 
-  return { otp: challenge.otp, expiresAt: challenge.expiresAt };
+  const emailed = await deliverOtpEmail(cleanEmail, record.name, challenge.otp);
+  return { expiresAt: challenge.expiresAt, emailed };
 }
 
 /** Verify email + password against the localStorage account and start a session. */

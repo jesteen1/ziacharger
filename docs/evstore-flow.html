@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>app/api/evStore.ts — flow</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #f8fafc;
+      }
+      svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      text {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", "Courier New", monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 1180 1480"
+      width="1180"
+      height="1480"
+      role="img"
+      aria-label="Flow chart for app/api/evStore.ts hydrate, MongoDB fallback and update persistence"
+    >
+      <defs>
+        <marker
+          id="arrow"
+          viewBox="0 0 10 10"
+          refX="9"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569" />
+        </marker>
+        <marker
+          id="arrowRose"
+          viewBox="0 0 10 10"
+          refX="9"
+          refY="5"
+          markerWidth="7"
+          markerHeight="7"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="#e11d48" />
+        </marker>
+      </defs>
+
+      <rect width="1180" height="1480" fill="#f8fafc" />
+
+      <text x="590" y="42" text-anchor="middle" font-size="30" font-weight="700" fill="#0f172a">
+        app/api/evStore.ts — flow &amp; MongoDB fallback
+      </text>
+      <text x="590" y="68" text-anchor="middle" font-size="14" fill="#64748b">
+        Client state store · localStorage mirror · GET/PUT /api/db → db.js (MONGODB_URL) · fail → localStorage
+      </text>
+
+      <!-- panel 1 label -->
+      <text x="60" y="104" font-size="12.5" font-weight="700" fill="#4f46e5">
+        1 · HYDRATE — on page mount / reload
+      </text>
+
+      <!-- connectors panel 1 -->
+      <path d="M480 176 V206" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M480 266 V296" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M480 352 V382" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M480 438 V470" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M730 524 H810" fill="none" stroke="#e11d48" stroke-width="2" marker-end="url(#arrowRose)" />
+      <path d="M480 578 V608" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M750 662 H810" fill="none" stroke="#e11d48" stroke-width="2" marker-end="url(#arrowRose)" />
+      <path d="M480 716 V748" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+      <text x="765" y="514" text-anchor="middle" font-size="12" fill="#be123c">no</text>
+      <text x="492" y="595" font-size="12" fill="#475569">yes</text>
+      <text x="778" y="652" text-anchor="middle" font-size="12" fill="#be123c">fail</text>
+      <text x="492" y="736" font-size="12" fill="#475569">ping ok</text>
+
+      <!-- N1 -->
+      <rect x="180" y="118" width="600" height="58" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="204" y="143" font-size="15.5" font-weight="700" fill="#0f172a">useEvStore() in page component</text>
+      <text x="204" y="164" font-size="12.5" fill="#64748b">useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)</text>
+
+      <!-- N2 -->
+      <rect x="180" y="206" width="600" height="60" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="204" y="231" font-size="15.5" font-weight="700" fill="#0f172a">hydrate() — once per page load</text>
+      <text x="204" y="252" font-size="12.5" fill="#64748b">hydrated flag guards re-entry · reads local cache first</text>
+
+      <!-- N3 -->
+      <rect x="180" y="296" width="600" height="56" rx="14" fill="#ecfdf5" stroke="#34d399" stroke-width="1.6" />
+      <text x="204" y="320" font-size="14.5" font-weight="700" fill="#065f46">readStorage() → localStorage['ziacharger-demo-v1']</text>
+      <text x="204" y="340" font-size="12.5" fill="#047857">found → state = stored → emit()   (instant UI + offline fallback)</text>
+
+      <!-- N4 -->
+      <rect x="180" y="382" width="600" height="56" rx="14" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.6" />
+      <text x="204" y="406" font-size="14.5" font-weight="700" fill="#1e1b4b">loadDoc('ev') → GET /api/db?key=ev</text>
+      <text x="204" y="426" font-size="12.5" fill="#4338ca">4 s timeout · skipped when remoteEnabled === false</text>
+
+      <!-- D1 -->
+      <path d="M480 470 L730 524 L480 578 L230 524 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5" />
+      <text x="480" y="518" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">MONGODB_URL configured?</text>
+      <text x="480" y="540" text-anchor="middle" font-size="12" fill="#64748b">app/api/db/route.ts → db.js</text>
+
+      <!-- R1 -->
+      <rect x="810" y="484" width="330" height="82" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
+      <text x="830" y="511" font-size="12.5" font-weight="700" fill="#b45309">backend: "local"</text>
+      <text x="830" y="533" font-size="12.5" fill="#92400e">configured: false</text>
+      <text x="830" y="553" font-size="12.5" fill="#92400e">evStore keeps using localStorage</text>
+
+      <!-- D2 -->
+      <path d="M480 608 L750 662 L480 716 L210 662 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5" />
+      <text x="480" y="657" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">verifyMongoConnection()</text>
+      <text x="480" y="679" text-anchor="middle" font-size="12.5" fill="#64748b">getMongoDb() + db.command({ ping: 1 })</text>
+
+      <!-- R2 -->
+      <rect x="810" y="622" width="330" height="94" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" />
+      <text x="830" y="648" font-size="12.5" font-weight="700" fill="#be123c">connect / ping fails</text>
+      <text x="830" y="670" font-size="12.5" fill="#881337">route → { backend: "local", error }</text>
+      <text x="830" y="690" font-size="12.5" fill="#881337">remoteEnabled = false</text>
+      <text x="830" y="710" font-size="12.5" fill="#881337">→ app's localStorage fallback stands</text>
+
+      <!-- N5 -->
+      <rect x="180" y="748" width="600" height="84" rx="14" fill="#ecfdf5" stroke="#34d399" stroke-width="1.6" />
+      <text x="204" y="773" font-size="14.5" font-weight="700" fill="#065f46">route: app_state.findOne({ _id: "ev" })</text>
+      <text x="204" y="796" font-size="12.5" fill="#047857">doc found → state = value → saveLocal() → emit()</text>
+      <text x="204" y="818" font-size="12.5" fill="#047857">doc null (first run) → saveDoc('ev', current state) seeds MongoDB</text>
+
+      <!-- panel 2 label -->
+      <text x="60" y="872" font-size="12.5" font-weight="700" fill="#4f46e5">
+        2 · UPDATE — mutations &amp; persist
+      </text>
+
+      <!-- connectors panel 2 -->
+      <path d="M480 946 V976" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M480 1034 V1064" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M780 1092 H810" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <path d="M480 1138 V1170" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+      <text x="492" y="1158" font-size="12" fill="#475569">then</text>
+
+      <!-- U1 -->
+      <rect x="180" y="886" width="600" height="60" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="204" y="911" font-size="15.5" font-weight="700" fill="#0f172a">User action</text>
+      <text x="204" y="932" font-size="13" fill="#64748b">reportStation · setStationStatus · setTicketStatus · resetDemoData</text>
+
+      <!-- U2 -->
+      <rect x="180" y="976" width="600" height="58" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="204" y="1001" font-size="15.5" font-weight="700" fill="#0f172a">updateState(updater) → state = updater(state)</text>
+      <text x="204" y="1022" font-size="12.5" fill="#64748b">immutable replacement · then persist()</text>
+
+      <!-- U3 -->
+      <rect x="180" y="1064" width="600" height="74" rx="14" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.6" />
+      <text x="204" y="1089" font-size="15.5" font-weight="700" fill="#1e1b4b">persist()</text>
+      <text x="204" y="1110" font-size="13" fill="#4338ca">1) saveLocal() → localStorage mirror (always)</text>
+      <text x="204" y="1131" font-size="13" fill="#4338ca">2) saveDoc('ev', …) → PUT /api/db if remote enabled</text>
+
+      <!-- U4 -->
+      <rect x="810" y="1060" width="330" height="96" rx="12" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5" />
+      <text x="830" y="1086" font-size="12.5" font-weight="700" fill="#3730a3">PUT /api/db (app/api/db/route.ts)</text>
+      <text x="830" y="1108" font-size="12.5" fill="#4338ca">db.js verifyMongoConnection()</text>
+      <text x="830" y="1127" font-size="12.5" fill="#4338ca">updateOne({ _id: 'ev' }, $set, upsert)</text>
+      <text x="830" y="1146" font-size="12.5" fill="#4338ca">fail → local · remoteEnabled = false</text>
+
+      <!-- U5 -->
+      <rect x="180" y="1170" width="600" height="54" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="204" y="1194" font-size="15.5" font-weight="700" fill="#0f172a">emit() → subscribed components re-render</text>
+      <text x="204" y="1214" font-size="12.5" fill="#64748b">state snapshot updated · localStorage mirror always current</text>
+
+      <!-- rules card -->
+      <rect x="60" y="1260" width="1080" height="170" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+      <text x="86" y="1289" font-size="14" font-weight="700" fill="#0f172a">Business rules inside the updater functions</text>
+      <text x="86" y="1316" font-size="12.5" fill="#334155">reportStation(): worked +1 or broken +1 · when brokenCount reaches 10 (status Available | Charging) → status Faulty</text>
+      <text x="86" y="1338" font-size="12.5" fill="#334155">   + Open ticket (source "Driver Report") if no open ticket exists · reports array capped at latest 50</text>
+      <text x="86" y="1360" font-size="12.5" fill="#334155">setStationStatus(): maintenance only · Faulty | Offline → ticket "Auto (Fault Status)" if none open</text>
+      <text x="86" y="1382" font-size="12.5" fill="#334155">setTicketStatus(): updates ticket status only · resetDemoData(): clone initial state → persist()</text>
+      <text x="86" y="1404" font-size="12.5" fill="#334155">cross-tab: window 'storage' event key ziacharger-demo-v1 → reloadFromStorage()</text>
+
+      <text x="590" y="1458" text-anchor="middle" font-size="12.5" fill="#64748b">
+        Any failure sets remoteEnabled=false for this page session · localStorage stays the fallback until reload
+      </text>
+    </svg>
+  </body>
+</html>

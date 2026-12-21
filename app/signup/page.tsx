@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { signUp, useAuth } from "@/api/authStore";
+import { signUp, useAuth } from "@/app/api/authStore";
 import VerifyOtpForm from "@/app/components/VerifyOtpForm";
 
 const HIGHLIGHTS = [
@@ -39,8 +39,8 @@ export default function SignupPage() {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{
     email: string;
-    otp: string;
     expiresAt: number;
+    emailed: boolean;
   } | null>(null);
 
   async function handleSubmit(event: React.FormEvent) {
@@ -61,8 +61,8 @@ export default function SignupPage() {
       const result = await signUp({ name, email, password });
       setPending({
         email: result.user.email,
-        otp: result.otp,
         expiresAt: result.expiresAt,
+        emailed: result.emailed,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create the account.");
@@ -135,17 +135,17 @@ export default function SignupPage() {
                   </p>
                 </div>
                 <Link
-                  href="/ev-stations"
+                  href={user.role === "maintenance" ? "/maintenance" : "/ev-stations"}
                   className="block w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm shadow-lg shadow-emerald-600/20"
                 >
-                  Open Live Map →
+                  {user.role === "maintenance" ? "Open Maintenance Console →" : "Open Live Map →"}
                 </Link>
               </div>
             ) : pending ? (
               <VerifyOtpForm
                 email={pending.email}
-                initialOtp={pending.otp}
                 initialExpiresAt={pending.expiresAt}
+                initialEmailed={pending.emailed}
                 onVerified={() => router.push("/ev-stations")}
                 onBack={() => setPending(null)}
               />
@@ -275,6 +275,16 @@ export default function SignupPage() {
                   Already have an account?{" "}
                   <Link href="/login" className="text-emerald-400 hover:text-emerald-300 font-medium">
                     Log in →
+                  </Link>
+                </p>
+
+                <p className="text-center text-[11px] text-slate-500">
+                  Maintenance team?{" "}
+                  <Link
+                    href="/maintenance/signup"
+                    className="text-amber-400 hover:text-amber-300 font-medium"
+                  >
+                    Create a maintenance account →
                   </Link>
                 </p>
 

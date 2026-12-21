@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { logIn, logOut, resendOtp, useAuth } from "@/api/authStore";
+import { logIn, logOut, resendOtp, useAuth } from "@/app/api/authStore";
 import VerifyOtpForm from "@/app/components/VerifyOtpForm";
 
 const HIGHLIGHTS = [
@@ -37,8 +37,8 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [pendingVerify, setPendingVerify] = useState<{
     email: string;
-    otp: string;
     expiresAt: number;
+    emailed: boolean;
   } | null>(null);
 
   async function handleSubmit(event: React.FormEvent) {
@@ -52,8 +52,8 @@ export default function LoginPage() {
 
     setBusy(true);
     try {
-      await logIn({ email, password });
-      router.push("/ev-stations");
+      const loggedIn = await logIn({ email, password });
+      router.push(loggedIn.role === "maintenance" ? "/maintenance" : "/ev-stations");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to log in. Please try again.";
       if (/not verified/i.test(message)) {
@@ -61,8 +61,8 @@ export default function LoginPage() {
           const challenge = await resendOtp(email);
           setPendingVerify({
             email: email.trim().toLowerCase(),
-            otp: challenge.otp,
             expiresAt: challenge.expiresAt,
+            emailed: challenge.emailed,
           });
           setError(null);
         } catch (resendErr) {
@@ -141,10 +141,12 @@ export default function LoginPage() {
                 </div>
                 <div className="flex flex-col gap-2">
                   <Link
-                    href="/ev-stations"
+                    href={user.role === "maintenance" ? "/maintenance" : "/ev-stations"}
                     className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm shadow-lg shadow-emerald-600/20"
                   >
-                    Open Live Map →
+                    {user.role === "maintenance"
+                      ? "Open Maintenance Console →"
+                      : "Open Live Map →"}
                   </Link>
                   <button
                     type="button"
@@ -158,9 +160,11 @@ export default function LoginPage() {
             ) : pendingVerify ? (
               <VerifyOtpForm
                 email={pendingVerify.email}
-                initialOtp={pendingVerify.otp}
                 initialExpiresAt={pendingVerify.expiresAt}
-                onVerified={() => router.push("/ev-stations")}
+                initialEmailed={pendingVerify.emailed}
+                onVerified={(verified) =>
+                  router.push(verified.role === "maintenance" ? "/maintenance" : "/ev-stations")
+                }
                 onBack={() => setPendingVerify(null)}
               />
             ) : (
@@ -255,8 +259,12 @@ export default function LoginPage() {
                 </p>
 
                 <p className="text-center text-[11px] text-slate-500">
-                  <Link href="/ev-stations" className="underline hover:text-slate-300">
-                    Continue without an account →
+                  Maintenance team?{" "}
+                  <Link
+                    href="/maintenance/signup"
+                    className="text-amber-400 hover:text-amber-300 underline hover:text-amber-200"
+                  >
+                    Maintainer sign up →
                   </Link>
                 </p>
 
