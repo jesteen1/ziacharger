@@ -13,8 +13,9 @@ import path from "node:path";
  *    verifies the account creation + redirect + localStorage state.
  */
 const baseUrl = process.env.BASE_URL || "http://127.0.0.1:3010";
-const email = process.env.OTP_TEST_EMAIL || "maztertamilha+ziaotp@gmail.com";
-const password = "DemoPass123!";
+const email = process.env.OTP_TEST_EMAIL || "maztertamilha@gmail.com";
+const name = process.env.OTP_TEST_NAME || "Harry";
+const password = process.env.OTP_TEST_PASSWORD || "DemoPass123!";
 const reqFile = "/tmp/zia-mail-otp-request.json";
 const codeFile = "/tmp/zia-mail-otp-extracted.txt";
 const outDir = path.resolve(process.cwd(), "screenshots");
@@ -41,6 +42,7 @@ await page.route("**/api/otp/send", async (route) => {
     body = JSON.parse(route.request().postData() || "{}");
   } catch {}
   captured = { email: body.email, name: body.name, otp: body.otp };
+  console.log(`OTP request: ${JSON.stringify(captured)}`);
   fs.writeFileSync(reqFile, JSON.stringify(captured));
   await route.fulfill({
     status: 200,
@@ -51,7 +53,7 @@ await page.route("**/api/otp/send", async (route) => {
 
 await page.goto(`${baseUrl}/signup`, { waitUntil: "domcontentloaded", timeout: 90000 });
 await page.waitForSelector("#signup-name");
-await page.fill("#signup-name", "Jesteen Mail Test");
+await page.fill("#signup-name", name);
 await page.fill("#signup-email", email);
 await page.fill("#signup-password", password);
 await page.fill("#signup-confirm", password);
@@ -86,6 +88,7 @@ const stored = await page.evaluate(() => {
   const session = JSON.parse(localStorage.getItem("ziacharger-session-v1") || "null");
   return {
     userCount: users.length,
+    name: u.name,
     role: u.role,
     emailVerified: u.emailVerified,
     otpCleared: !("otpHash" in u),
@@ -100,6 +103,7 @@ console.log(
   JSON.stringify(
     {
       email,
+      name: captured?.name ?? name,
       capturedOtpFormatOk: /^\d{6}$/.test(captured?.otp ?? ""),
       mailCodePresent: /^\d{6}$/.test(code),
       codesMatch: captured?.otp === code,

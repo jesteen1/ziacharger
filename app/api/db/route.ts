@@ -19,6 +19,11 @@ function noStore<T>(payload: T, status = 200) {
   });
 }
 
+function logBackendState(state: "mongodb" | "local", detail = "") {
+  const label = state === "mongodb" ? "MongoDB backend (Atlas)" : "localStorage fallback";
+  console.log(`[ziacharger] State: ${label}${detail ? ` — ${detail}` : ""}`);
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -38,11 +43,16 @@ export async function GET(request: Request) {
   }
 
   if (!isMongoConfigured()) {
+    logBackendState("local", "MONGODB_URL not configured");
     return noStore({ configured: false, backend: "local", value: null });
   }
 
   const status = await verifyMongoConnection();
   if (!status.connected) {
+    logBackendState(
+      "local",
+      `MongoDB unavailable${status.error ? ` (${status.error})` : ""}`
+    );
     console.warn(
       "MongoDB connection failed — client will fall back to localStorage:",
       status.error ?? "unknown error"
@@ -66,9 +76,11 @@ export async function GET(request: Request) {
 
     // Empty DB → return null so evStore seeds it with the current demo state.
     if (stations.length === 0) {
+      logBackendState("mongodb", "read ok; empty DB, seeding demo data");
       return noStore({ configured: true, backend: "mongodb", value: null });
     }
 
+    logBackendState("mongodb", "read ok");
     return noStore({
       configured: true,
       backend: "mongodb",
@@ -130,6 +142,7 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     await resetMongoConnection();
+    logBackendState("local", "MongoDB read failed");
     console.warn(
       "MongoDB read failed — client will fall back to localStorage:",
       error instanceof Error ? error.message : error
@@ -263,11 +276,13 @@ export async function PUT(request: Request) {
   }
 
   if (!isMongoConfigured()) {
+    logBackendState("local", "MONGODB_URL not configured (write)");
     return noStore({ ok: false, backend: "local", error: "MONGODB_URL is not configured" });
   }
 
   const status = await verifyMongoConnection();
   if (!status.connected) {
+    logBackendState("local", "MongoDB unavailable (write)");
     console.warn(
       "MongoDB connection failed — client will fall back to localStorage:",
       status.error ?? "unknown error"
@@ -335,6 +350,7 @@ export async function PUT(request: Request) {
       }
       if (rpRm.length > 0) await DriverReport.deleteMany({ reportId: { $in: rpRm } });
 
+      logBackendState("mongodb", "delta write ok");
       return noStore({ ok: true, backend: "mongodb" });
     }
 
@@ -379,9 +395,11 @@ export async function PUT(request: Request) {
     }
     await DriverReport.deleteMany({ reportId: { $nin: reports.map((r) => r.reportId) } });
 
+    logBackendState("mongodb", "full write ok");
     return noStore({ ok: true, backend: "mongodb" });
   } catch (error) {
     await resetMongoConnection();
+    logBackendState("local", "MongoDB write failed");
     console.warn(
       "MongoDB write failed — client will fall back to localStorage:",
       error instanceof Error ? error.message : error
