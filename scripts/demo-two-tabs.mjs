@@ -30,7 +30,8 @@ const ffmpeg =
     ? "/tmp/ffmpeg-static-install/node_modules/ffmpeg-static/ffmpeg"
     : "ffmpeg");
 
-const STATION = { id: "STN-101", name: "Central Metro Hub", lat: 1.29027, lng: 103.851959 };
+const STATION = { id: "STN-IN-0329", name: "Central Delhi City EV Hub", lat: 28.648781, lng: 77.217158 };
+const STAFF_STATION_ID = "STN-IN-0333";
 const CUSTOMER = { name: "Demo Driver", email: "driver@demo.test", password: "DemoPass123!" };
 const STAFF = { name: "Demo Staff", email: "staff@demo.test", password: "DemoPass123!" };
 const PASSWORD_HASH = await bcrypt.hash(CUSTOMER.password, 10);
@@ -174,8 +175,8 @@ try {
   const wrongRoleText = await pageM.locator("main").innerText();
   checks.maintenanceBlockedFromCustomerPortal =
     /Wrong role/i.test(wrongRoleText) &&
-    !/Central Metro Hub/.test(wrongRoleText) &&
-    !/STN-101/.test(wrongRoleText);
+    !/Central Delhi City EV Hub/.test(wrongRoleText) &&
+    !/STN-IN-/.test(wrongRoleText);
   await pageM.goto(`${baseUrl}/maintenance`, { waitUntil: "domcontentloaded" });
   await pageM
     .getByRole("heading", { name: /Repair Tickets & Station Status/ })
@@ -228,7 +229,7 @@ try {
       (n) => {
         try {
           const s = JSON.parse(localStorage.getItem("ziacharger-demo-v1") || "null");
-          return s?.stations?.find((x) => x.id === "STN-101")?.reportsCount?.faulty === n;
+          return s?.stations?.find((x) => x.id === "STN-IN-0329")?.reportsCount?.faulty === n;
         } catch {
           return false;
         }
@@ -349,6 +350,8 @@ try {
     closureText.includes("Demo Staff") &&
     closureText.includes("driver@demo.test") &&
     closureText.includes("1");
+  await pageM.fill("#station-search", STATION.id);
+  await wait(600);
   const mStation101 = pageM.locator("div.p-4.rounded-xl", { hasText: STATION.id }).first();
   await mStation101.scrollIntoViewIfNeeded();
   await wait(1800);
@@ -372,8 +375,10 @@ try {
     "Thank you! Your report helped us fix this charger"
   );
 
-  // ---- 9) Staff raises a ticket by setting STN-103 Faulty; hover label; close -
-  const mStation103 = pageM.locator("div.p-4.rounded-xl", { hasText: "STN-103" }).first();
+  // ---- 9) Staff raises a ticket by setting a New Delhi station Faulty; hover label; close -
+  await pageM.fill("#station-search", STAFF_STATION_ID);
+  await wait(600);
+  const mStation103 = pageM.locator("div.p-4.rounded-xl", { hasText: STAFF_STATION_ID }).first();
   await mStation103.scrollIntoViewIfNeeded();
   await wait(500);
   await mStation103.getByRole("button", { name: "Faulty", exact: true }).click();
@@ -382,7 +387,7 @@ try {
   await wait(1500);
   const staffCard = pageM
     .locator('div[title="Raised by: Staff — Demo Staff"]')
-    .filter({ hasText: "Southpoint" })
+    .filter({ hasText: "New Delhi" })
     .first();
   await staffCard.scrollIntoViewIfNeeded().catch(() => {});
   await staffCard.hover().catch(() => {});
@@ -396,7 +401,7 @@ try {
       try {
         const s = JSON.parse(localStorage.getItem("ziacharger-demo-v1") || "null");
         return s?.tickets?.some(
-          (t) => t.stationId === "STN-103" && t.raiserType === "staff" && t.status === "Resolved"
+          (t) => t.stationId === "STN-IN-0333" && t.raiserType === "staff" && t.status === "Resolved"
         );
       } catch {
         return false;

@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
+import type { MailAttachment } from "./emailTemplates";
 
 type GlobalWithMailer = typeof globalThis & {
   __ziachargerMailer?: Transporter;
@@ -33,6 +34,7 @@ export async function sendMail(options: {
   subject: string;
   text: string;
   html?: string;
+  attachments?: MailAttachment[];
 }): Promise<{ sent: boolean; error?: string }> {
   const user = process.env.GMAIL_USER;
   const transporter = getMailer();
@@ -47,6 +49,7 @@ export async function sendMail(options: {
       subject: options.subject,
       text: options.text,
       html: options.html,
+      attachments: options.attachments,
     });
     return { sent: true };
   } catch (error) {

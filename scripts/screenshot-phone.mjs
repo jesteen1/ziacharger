@@ -17,7 +17,7 @@ const context = await browser.newContext({
   isMobile: true,
   hasTouch: true,
   permissions: ["geolocation"],
-  geolocation: { latitude: 1.2955, longitude: 103.8465, accuracy: 25 },
+  geolocation: { latitude: 28.6139, longitude: 77.209, accuracy: 25 },
 });
 const page = await context.newPage();
 const errors = [];

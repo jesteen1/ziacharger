@@ -61,7 +61,7 @@ export async function GET(request: Request) {
     const [stations, tickets, reports] = await Promise.all([
       Station.find({}).sort({ stationId: 1 }).lean(),
       Ticket.find({}).sort({ createdAt: -1, _id: 1 }).lean(),
-      DriverReport.find({}).sort({ createdAt: -1, _id: 1 }).limit(50).lean(),
+      DriverReport.find({}).sort({ createdAt: -1, _id: 1 }).limit(500).lean(),
     ]);
 
     // Empty DB → return null so evStore seeds it with the current demo state.
@@ -77,6 +77,7 @@ export async function GET(request: Request) {
           id: s.stationId,
           name: s.name,
           district: s.district,
+          state: s.state ?? "",
           address: s.address,
           lat: s.lat,
           lng: s.lng,
@@ -123,6 +124,7 @@ export async function GET(request: Request) {
           accuracy: typeof r.accuracy === "number" ? r.accuracy : null,
           distanceMeters: typeof r.distanceMeters === "number" ? r.distanceMeters : null,
           counted: Boolean(r.counted),
+          dayKey: r.dayKey ?? "",
         })),
       },
     });
@@ -141,6 +143,85 @@ export async function GET(request: Request) {
   }
 }
 
+function mapStationDoc(s: Record<string, unknown>) {
+  const stationId = asString(s.id) || asString(s.stationId);
+  if (!stationId) throw new Error("Station is missing its id");
+  const counts = isPlainObject(s.reportsCount) ? s.reportsCount : {};
+  return {
+    stationId,
+    name: asString(s.name, "Unnamed station"),
+    district: asString(s.district),
+    state: asString(s.state),
+    address: asString(s.address),
+    lat: asNumber(s.lat),
+    lng: asNumber(s.lng),
+    connector: asString(s.connector, "CCS2"),
+    powerKw: asNumber(s.powerKw),
+    pricePerKwh: asNumber(s.pricePerKwh),
+    status: asString(s.status, "Available"),
+    lastUpdated: asString(s.lastUpdated, "Just now"),
+    reportsCount: {
+      working: asNumber(counts.working),
+      faulty: asNumber(counts.faulty),
+    },
+  };
+}
+
+function mapTicketDoc(t: Record<string, unknown>) {
+  const ticketId = asString(t.id) || asString(t.ticketId);
+  if (!ticketId) throw new Error("Ticket is missing its id");
+  return {
+    ticketId,
+    stationId: asString(t.stationId),
+    stationName: asString(t.stationName),
+    issue: asString(t.issue),
+    source: asString(t.source, "Auto (Fault Status)"),
+    status: asString(t.status, "Open"),
+    time: asString(t.time, "Just now"),
+    raiserType: asString(t.raiserType, "demo"),
+    raiserName: asString(t.raiserName),
+    raiserEmail: asString(t.raiserEmail),
+    raisedAt: asString(t.raisedAt),
+    closedByName: asString(t.closedByName),
+    closedByEmail: asString(t.closedByEmail),
+    closedAt: asString(t.closedAt),
+    ...(typeof t.closeLat === "number" && Number.isFinite(t.closeLat)
+      ? { closeLat: t.closeLat }
+      : {}),
+    ...(typeof t.closeLng === "number" && Number.isFinite(t.closeLng)
+      ? { closeLng: t.closeLng }
+      : {}),
+    ...(typeof t.closeAccuracy === "number" && Number.isFinite(t.closeAccuracy)
+      ? { closeAccuracy: t.closeAccuracy }
+      : {}),
+    thankYouSent: Boolean(t.thankYouSent),
+  };
+}
+
+function mapReportDoc(r: Record<string, unknown>) {
+  const reportId = asString(r.id) || asString(r.reportId);
+  if (!reportId) throw new Error("Driver report is missing its id");
+  return {
+    reportId,
+    stationId: asString(r.stationId),
+    stationName: asString(r.stationName),
+    worked: Boolean(r.worked),
+    time: asString(r.time, "Just now"),
+    reporterName: asString(r.reporterName),
+    reporterEmail: asString(r.reporterEmail),
+    ...(typeof r.lat === "number" && Number.isFinite(r.lat) ? { lat: r.lat } : {}),
+    ...(typeof r.lng === "number" && Number.isFinite(r.lng) ? { lng: r.lng } : {}),
+    ...(typeof r.accuracy === "number" && Number.isFinite(r.accuracy)
+      ? { accuracy: r.accuracy }
+      : {}),
+    ...(typeof r.distanceMeters === "number" && Number.isFinite(r.distanceMeters)
+      ? { distanceMeters: r.distanceMeters }
+      : {}),
+    counted: Boolean(r.counted),
+    dayKey: asString(r.dayKey),
+  };
+}
+
 export async function PUT(request: Request) {
   let body: unknown;
   try {
@@ -153,21 +234,31 @@ export async function PUT(request: Request) {
   }
 
   const key = body.key;
-  const value = body.value;
   if (typeof key !== "string" || !ALLOWED_KEYS.has(key)) {
     return noStore({ ok: false, error: "Unknown store key" }, 400);
   }
-  if (!isPlainObject(value)) {
-    return noStore({ ok: false, error: "Invalid value" }, 400);
-  }
 
-  const stationsRaw = value.stations;
-  const ticketsRaw = value.tickets;
-  const reportsRaw = value.reports;
-  if (!Array.isArray(stationsRaw) || !Array.isArray(ticketsRaw) || !Array.isArray(reportsRaw)) {
-    return noStore({ ok: false, error: "value must contain stations, tickets and reports arrays" }, 400);
-  }
-  if (JSON.stringify(value).length > 2_000_000) {
+  const delta = isPlainObject(body.changes) ? body.changes : null;
+  const value = body.value;
+
+  if (!delta) {
+    if (!isPlainObject(value)) {
+      return noStore({ ok: false, error: "Invalid value" }, 400);
+    }
+    if (
+      !Array.isArray(value.stations) ||
+      !Array.isArray(value.tickets) ||
+      !Array.isArray(value.reports)
+    ) {
+      return noStore(
+        { ok: false, error: "value must contain stations, tickets and reports arrays" },
+        400
+      );
+    }
+    if (JSON.stringify(value).length > 2_000_000) {
+      return noStore({ ok: false, error: "Document too large" }, 413);
+    }
+  } else if (JSON.stringify(delta).length > 2_000_000) {
     return noStore({ ok: false, error: "Document too large" }, 413);
   }
 
@@ -191,88 +282,79 @@ export async function PUT(request: Request) {
   try {
     await connect();
 
-    const stations = stationsRaw.filter(isPlainObject).map((s) => {
-      const stationId = asString(s.id) || asString(s.stationId);
-      if (!stationId) throw new Error("Station is missing its id");
-      const counts = isPlainObject(s.reportsCount) ? s.reportsCount : {};
-      return {
-        stationId,
-        name: asString(s.name, "Unnamed station"),
-        district: asString(s.district),
-        address: asString(s.address),
-        lat: asNumber(s.lat),
-        lng: asNumber(s.lng),
-        connector: asString(s.connector, "CCS2"),
-        powerKw: asNumber(s.powerKw),
-        pricePerKwh: asNumber(s.pricePerKwh),
-        status: asString(s.status, "Available"),
-        lastUpdated: asString(s.lastUpdated, "Just now"),
-        reportsCount: {
-          working: asNumber(counts.working),
-          faulty: asNumber(counts.faulty),
-        },
-      };
-    });
+    if (delta) {
+      // Incremental save: only write changed entities (fast on Atlas).
+      const stPart = isPlainObject(delta.stations) ? delta.stations : {};
+      const stUps = Array.isArray(stPart.upsert)
+        ? stPart.upsert.filter(isPlainObject).map(mapStationDoc)
+        : [];
+      const stRm = Array.isArray(stPart.remove)
+        ? stPart.remove.filter((x): x is string => typeof x === "string")
+        : [];
+      if (stUps.length > 0) {
+        await Station.bulkWrite(
+          stUps.map((doc) => ({
+            updateOne: { filter: { stationId: doc.stationId }, update: { $set: doc }, upsert: true },
+          })),
+          { ordered: false }
+        );
+      }
+      if (stRm.length > 0) await Station.deleteMany({ stationId: { $in: stRm } });
 
-    const tickets = ticketsRaw.filter(isPlainObject).map((t) => {
-      const ticketId = asString(t.id) || asString(t.ticketId);
-      if (!ticketId) throw new Error("Ticket is missing its id");
-      return {
-        ticketId,
-        stationId: asString(t.stationId),
-        stationName: asString(t.stationName),
-        issue: asString(t.issue),
-        source: asString(t.source, "Auto (Fault Status)"),
-        status: asString(t.status, "Open"),
-        time: asString(t.time, "Just now"),
-        raiserType: asString(t.raiserType, "demo"),
-        raiserName: asString(t.raiserName),
-        raiserEmail: asString(t.raiserEmail),
-        raisedAt: asString(t.raisedAt),
-        closedByName: asString(t.closedByName),
-        closedByEmail: asString(t.closedByEmail),
-        closedAt: asString(t.closedAt),
-        ...(typeof t.closeLat === "number" && Number.isFinite(t.closeLat)
-          ? { closeLat: t.closeLat }
-          : {}),
-        ...(typeof t.closeLng === "number" && Number.isFinite(t.closeLng)
-          ? { closeLng: t.closeLng }
-          : {}),
-        ...(typeof t.closeAccuracy === "number" && Number.isFinite(t.closeAccuracy)
-          ? { closeAccuracy: t.closeAccuracy }
-          : {}),
-        thankYouSent: Boolean(t.thankYouSent),
-      };
-    });
+      const tkPart = isPlainObject(delta.tickets) ? delta.tickets : {};
+      const tkUps = Array.isArray(tkPart.upsert)
+        ? tkPart.upsert.filter(isPlainObject).map(mapTicketDoc)
+        : [];
+      const tkRm = Array.isArray(tkPart.remove)
+        ? tkPart.remove.filter((x): x is string => typeof x === "string")
+        : [];
+      if (tkUps.length > 0) {
+        await Ticket.bulkWrite(
+          tkUps.map((doc) => ({
+            updateOne: { filter: { ticketId: doc.ticketId }, update: { $set: doc }, upsert: true },
+          })),
+          { ordered: false }
+        );
+      }
+      if (tkRm.length > 0) await Ticket.deleteMany({ ticketId: { $in: tkRm } });
 
-    const reports = reportsRaw.slice(0, 50).filter(isPlainObject).map((r) => {
-      const reportId = asString(r.id) || asString(r.reportId);
-      if (!reportId) throw new Error("Driver report is missing its id");
-      return {
-        reportId,
-        stationId: asString(r.stationId),
-        stationName: asString(r.stationName),
-        worked: Boolean(r.worked),
-        time: asString(r.time, "Just now"),
-        reporterName: asString(r.reporterName),
-        reporterEmail: asString(r.reporterEmail),
-        ...(typeof r.lat === "number" && Number.isFinite(r.lat) ? { lat: r.lat } : {}),
-        ...(typeof r.lng === "number" && Number.isFinite(r.lng) ? { lng: r.lng } : {}),
-        ...(typeof r.accuracy === "number" && Number.isFinite(r.accuracy)
-          ? { accuracy: r.accuracy }
-          : {}),
-        ...(typeof r.distanceMeters === "number" && Number.isFinite(r.distanceMeters)
-          ? { distanceMeters: r.distanceMeters }
-          : {}),
-        counted: Boolean(r.counted),
-      };
-    });
+      const rpPart = isPlainObject(delta.reports) ? delta.reports : {};
+      const rpUps = Array.isArray(rpPart.upsert)
+        ? rpPart.upsert.filter(isPlainObject).map(mapReportDoc)
+        : [];
+      const rpRm = Array.isArray(rpPart.remove)
+        ? rpPart.remove.filter((x): x is string => typeof x === "string")
+        : [];
+      if (rpUps.length > 0) {
+        await DriverReport.bulkWrite(
+          rpUps.map((doc) => ({
+            updateOne: { filter: { reportId: doc.reportId }, update: { $set: doc }, upsert: true },
+          })),
+          { ordered: false }
+        );
+      }
+      if (rpRm.length > 0) await DriverReport.deleteMany({ reportId: { $in: rpRm } });
+
+      return noStore({ ok: true, backend: "mongodb" });
+    }
+
+    // Full save (seed, reset, or fallback).
+    if (!isPlainObject(value)) {
+      return noStore({ ok: false, error: "Invalid value" }, 400);
+    }
+    const stations = (value.stations as unknown[]).filter(isPlainObject).map(mapStationDoc);
+    const tickets = (value.tickets as unknown[]).filter(isPlainObject).map(mapTicketDoc);
+    const reports = (value.reports as unknown[])
+      .slice(0, 500)
+      .filter(isPlainObject)
+      .map(mapReportDoc);
 
     if (stations.length > 0) {
       await Station.bulkWrite(
         stations.map((doc) => ({
           updateOne: { filter: { stationId: doc.stationId }, update: { $set: doc }, upsert: true },
-        }))
+        })),
+        { ordered: false }
       );
     }
     await Station.deleteMany({ stationId: { $nin: stations.map((s) => s.stationId) } });
@@ -281,7 +363,8 @@ export async function PUT(request: Request) {
       await Ticket.bulkWrite(
         tickets.map((doc) => ({
           updateOne: { filter: { ticketId: doc.ticketId }, update: { $set: doc }, upsert: true },
-        }))
+        })),
+        { ordered: false }
       );
     }
     await Ticket.deleteMany({ ticketId: { $nin: tickets.map((t) => t.ticketId) } });
@@ -290,7 +373,8 @@ export async function PUT(request: Request) {
       await DriverReport.bulkWrite(
         reports.map((doc) => ({
           updateOne: { filter: { reportId: doc.reportId }, update: { $set: doc }, upsert: true },
-        }))
+        })),
+        { ordered: false }
       );
     }
     await DriverReport.deleteMany({ reportId: { $nin: reports.map((r) => r.reportId) } });

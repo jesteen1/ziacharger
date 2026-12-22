@@ -18,6 +18,8 @@ const driverReportSchema = new Schema(
     // True when the reporter was within REPORT_RADIUS_M (50 m) and the report
     // counted toward the 10-report fault threshold.
     counted: { type: Boolean, default: false },
+    // India calendar day (YYYY-MM-DD) — one report per user per station per day.
+    dayKey: { type: String, default: "" },
   },
   { timestamps: true, collection: "driverreports" }
 );

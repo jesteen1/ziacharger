@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isMailConfigured, sendMail } from "@/app/api/mailer";
+import { buildThankYouEmail } from "@/app/api/emailTemplates";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,24 +84,17 @@ export async function POST(request: Request) {
     return noStore({ sent: false, error: "Too many emails requested. Try again later." }, 429);
   }
 
-  const safeName = escapeHtml(name);
-  const safeStation = escapeHtml(stationName);
-  const safeTicket = escapeHtml(ticketId || "—");
-
+  const built = buildThankYouEmail({
+    name,
+    stationName,
+    ticketId,
+  });
   const result = await sendMail({
     to,
-    subject: `Thank you for reporting the charger at ${stationName}`,
-    text: `Hi ${name},\n\nThank you for reporting the problem at ${stationName}${ticketId ? ` (ticket ${ticketId})` : ""}.\nOur maintenance team has closed the ticket and the charger is back in service.\n\nYour report helped other drivers find a working charger.\n\n— ziacharger`,
-    html: `<div style="font-family:Arial,Helvetica,sans-serif;background:#0f172a;padding:24px;">
-  <div style="max-width:480px;margin:0 auto;background:#111827;border:1px solid #1e293b;border-radius:16px;padding:28px;color:#e2e8f0;">
-    <div style="font-size:12px;letter-spacing:1px;color:#34d399;font-weight:700;">ZIACHARGER</div>
-    <h2 style="margin:8px 0 16px;color:#ffffff;">Thank you for your report 🙌</h2>
-    <p style="font-size:14px;line-height:1.6;color:#cbd5e1;margin:0 0 8px;">Hi ${safeName},</p>
-    <p style="font-size:14px;line-height:1.6;color:#cbd5e1;margin:0 0 12px;">Thanks to your report, our maintenance team fixed the charger at <strong style="color:#ffffff;">${safeStation}</strong>.</p>
-    <p style="font-size:13px;line-height:1.6;color:#94a3b8;margin:0 0 12px;">Ticket <strong style="color:#e2e8f0;">${safeTicket}</strong> is closed — the station is back in service. You helped other drivers find a working charger.</p>
-    <p style="font-size:12px;line-height:1.6;color:#94a3b8;margin:18px 0 0;">— ziacharger</p>
-  </div>
-</div>`,
+    subject: built.subject,
+    text: built.text,
+    html: built.html,
+    attachments: built.attachments,
   });
 
   if (!result.sent) {

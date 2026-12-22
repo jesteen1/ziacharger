@@ -7,11 +7,12 @@ const outDir = path.resolve(process.cwd(), "screenshots");
 fs.mkdirSync(outDir, { recursive: true });
 
 const STATION = {
-  id: "STN-101",
-  name: "Central Metro Hub",
-  lat: 1.29027,
-  lng: 103.851959,
+  id: "STN-IN-0329",
+  name: "Central Delhi City EV Hub",
+  lat: 28.648781,
+  lng: 77.217158,
 };
+const STAFF_STATION = { id: "STN-IN-0333", name: "New Delhi City EV Hub" };
 const DRIVERS = Array.from({ length: 10 }, (_, i) => ({
   name: `Driver ${i + 1}`,
   email: `driver${i + 1}@test.local`,
@@ -33,6 +34,17 @@ page.on("console", (msg) => {
   if (msg.type() === "error") errors.push(msg.text());
 });
 page.on("pageerror", (err) => errors.push(String(err)));
+if (process.env.DEBUG_DB) {
+  page.on("response", async (res) => {
+    if (!res.url().includes("/api/db")) return;
+    if (res.request().method() !== "PUT") return;
+    let body = "";
+    try {
+      body = await res.text();
+    } catch {}
+    console.log("DB PUT", res.status(), body.slice(0, 90), "at", new Date().toISOString().slice(11, 23));
+  });
+}
 
 const notifyRequests = [];
 await page.route("**/api/notify", async (route) => {
@@ -66,12 +78,37 @@ async function setSession(person, role) {
 
 async function gotoStationsAs(person, role = "user") {
   await setSession(person, role);
+  // Wait for the Mongo-backed store GET so remote state has hydrated before acting.
+  const remoteGet = page
+    .waitForResponse(
+      (res) => res.url().includes("/api/db?key=ev") && res.request().method() === "GET",
+      { timeout: 6000 }
+    )
+    .catch(() => null);
   await page.goto(`${baseUrl}/ev-stations`, {
     waitUntil: "domcontentloaded",
     timeout: 90000,
   });
+  await remoteGet;
   await stationCard().waitFor({ timeout: 20000 });
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(350);
+}
+
+async function waitForNextPut(action) {
+  const t0 = Date.now();
+  const put = page
+    .waitForResponse(
+      (res) => res.url().endsWith("/api/db") && res.request().method() === "PUT",
+      { timeout: 15000 }
+    )
+    .catch(() => null);
+  await action();
+  const res = await put;
+  if (process.env.DEBUG_LC) {
+    const body = res ? await res.text().catch(() => "") : "NO_RESPONSE";
+    console.log("PUT", res ? res.status() : "timeout", Date.now() - t0, "ms", body.slice(0, 80));
+  }
+  await page.waitForTimeout(120);
 }
 
 function stationCard() {
@@ -160,13 +197,17 @@ await context.setGeolocation({
 let tenthBanner = "";
 for (let i = 1; i <= 10; i += 1) {
   await gotoStationsAs(DRIVERS[i - 1]);
-  await stationCard().getByRole("button", { name: /Broken/i }).click();
+  if (process.env.DEBUG_LC) {
+    const f0 = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("ziacharger-demo-v1") || "null"); return { faulty: s?.stations?.find((x) => x.id === "STN-IN-0329")?.reportsCount?.faulty, reports: s?.reports?.length }; });
+    console.log("iter", i, "before-click", JSON.stringify(f0));
+  }
+  await waitForNextPut(() => stationCard().getByRole("button", { name: /Broken/i }).click());
   await page.waitForFunction(
     (expected) => {
       const raw = localStorage.getItem("ziacharger-demo-v1");
       if (!raw) return false;
       try {
-        const st = JSON.parse(raw).stations.find((s) => s.id === "STN-101");
+        const st = JSON.parse(raw).stations.find((s) => s.id === "STN-IN-0329");
         return Boolean(st) && st.reportsCount.faulty === expected;
       } catch {
         return false;
@@ -175,7 +216,7 @@ for (let i = 1; i <= 10; i += 1) {
     i,
     { timeout: 12000 }
   );
-  await page.waitForTimeout(220); // let the async MongoDB mirror save finish
+  await page.waitForTimeout(120);
   if (i === 10) tenthBanner = await page.locator("main").innerText();
 }
 
@@ -184,10 +225,40 @@ const stationAfter = stateAfterReports.stations.find((s) => s.id === STATION.id)
 const ticket = stateAfterReports.tickets.find((t) => t.stationId === STATION.id);
 const ticketId = ticket?.id ?? "";
 const ticketCreatedOk = Boolean(ticket);
-const thresholdBannerShown = /repair ticket was opened in your name/i.test(tenthBanner);
+const thresholdBannerShown =
+  /Ticket raised for/i.test(tenthBanner) &&
+  /thank you for reporting it/i.test(tenthBanner) &&
+  /find another working charger/i.test(tenthBanner) &&
+  /within 3 hours/i.test(tenthBanner);
 
 // 3) Customers see only their own raised ticket
 await gotoStationsAs(DRIVERS[0]);
+
+// Daily limit: Driver 1 already reported this station today → blocked with message.
+await stationCard().getByRole("button", { name: /Broken/i }).click();
+await page
+  .waitForFunction(() => document.body.innerText.includes("already reported"), null, {
+    timeout: 8000,
+  })
+  .catch(() => {});
+const dailyLimitText = await page.locator("main").innerText();
+const dailyLimitShown =
+  /already reported '.*' today/i.test(dailyLimitText) &&
+  /again tomorrow/i.test(dailyLimitText);
+const stateAfterDailyAttempt = await readState();
+const faultyAfterDailyAttempt = stateAfterDailyAttempt?.stations.find(
+  (s) => s.id === STATION.id
+)?.reportsCount?.faulty;
+const driver1ReportsAfterAttempt =
+  stateAfterDailyAttempt?.reports?.filter(
+    (r) => r.stationId === STATION.id && r.reporterEmail === "driver1@test.local"
+  ).length ?? 0;
+const dailyLimit = {
+  shown: dailyLimitShown,
+  faultyAfter: faultyAfterDailyAttempt,
+  driver1Reports: driver1ReportsAfterAttempt,
+};
+
 const driver1Heading = await page
   .getByRole("heading", { name: /My Raised Tickets/ })
   .innerText();
@@ -289,8 +360,10 @@ await page.screenshot({
 });
 
 // 5) Staff-raised ticket from a manual station state change + hover label
+await page.fill("#station-search", STAFF_STATION.id);
+await page.waitForTimeout(500);
 const stationCardMaint = page
-  .locator("div.p-4.rounded-xl", { hasText: "STN-103" })
+  .locator("div.p-4.rounded-xl", { hasText: STAFF_STATION.id })
   .first();
 await stationCardMaint.getByRole("button", { name: "Faulty", exact: true }).click();
 await page.waitForFunction(
@@ -300,7 +373,7 @@ await page.waitForFunction(
     try {
       const state = JSON.parse(raw);
       return state.tickets.some(
-        (t) => t.stationId === "STN-103" && t.raiserType === "staff"
+        (t) => t.stationId === "STN-IN-0333" && t.raiserType === "staff"
       );
     } catch {
       return false;
@@ -312,7 +385,7 @@ await page.waitForFunction(
 await page.waitForTimeout(300);
 const stateAfterStaffTicket = await readState();
 const staffTicket = stateAfterStaffTicket.tickets.find(
-  (t) => t.stationId === "STN-103" && t.raiserType === "staff"
+  (t) => t.stationId === "STN-IN-0333" && t.raiserType === "staff"
 );
 const staffHoverLabels = await page
   .locator('div[title="Raised by: Staff — Maint Staff"]')
@@ -345,7 +418,7 @@ const staffTicketAfterClose = stateAfterStaffClose.tickets.find(
   (t) => t.id === staffTicket?.id
 );
 const staffStationAfterClose = stateAfterStaffClose.stations.find(
-  (s) => s.id === "STN-103"
+  (s) => s.id === "STN-IN-0333"
 );
 
 // 6) Customer sees resolved status + thank-you after closure
@@ -397,6 +470,7 @@ console.log(
         customerHoverTitle,
         maintSeesTicket,
       },
+      dailyLimit,
       close: {
         gpsBlockedError: gpsBlockedError.slice(0, 140),
         statusAfterBlockedClose,

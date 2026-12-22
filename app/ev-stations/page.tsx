@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
 import AuthNav from "@/app/components/AuthNav";
@@ -28,6 +28,7 @@ import {
   type Station,
 } from "@/app/api/evStore";
 import { useAuth } from "@/app/api/authStore";
+import { isInIndia } from "@/app/api/indiaGeo";
 
 interface GeoStation extends Station {
   distanceKm: number;
@@ -43,19 +44,13 @@ type LeafletModule = typeof import("leaflet");
 
 const CONNECTORS: Connector[] = ["CCS2", "Type 2", "CHAdeMO", "Tesla Supercharger"];
 
-const DISTRICTS = [
-  "All Districts",
-  "Central Business District",
-  "North District",
-  "South District",
-  "West Industrial Zone",
-  "East Coastal Corridor",
-];
-
-// Default simulated position (Singapore) used before the user allows GPS.
-const DEFAULT_LAT = 1.295;
-const DEFAULT_LNG = 103.845;
+// Default simulated position (New Delhi, India) used before the user allows GPS.
+const DEFAULT_LAT = 28.6139;
+const DEFAULT_LNG = 77.209;
 const DEFAULT_ACCURACY_M = 80;
+
+/** How many station cards are rendered at once (1526 stations total). */
+const PAGE_SIZE = 24;
 
 const STATUS_COLORS: Record<Station["status"], string> = {
   Available: "#10b981",
@@ -96,16 +91,16 @@ function detectConnectorFromText(text: string): Connector | null {
   return null;
 }
 
-function detectDistrictFromText(text: string): string | null {
+function detectDistrictFromText(text: string, names: string[]): string | null {
   const t = text.toLowerCase();
-  if (t.includes("central")) return "Central Business District";
-  if (t.includes("north")) return "North District";
-  if (t.includes("south")) return "South District";
-  if (t.includes("west") || t.includes("industrial")) return "West Industrial Zone";
-  if (t.includes("east") || t.includes("coastal") || t.includes("marina")) {
-    return "East Coastal Corridor";
+  let best: string | null = null;
+  for (const name of names) {
+    const lower = name.toLowerCase();
+    if (lower.length >= 4 && t.includes(lower) && (!best || name.length > best.length)) {
+      best = name;
+    }
   }
-  return null;
+  return best;
 }
 
 export default function EvChargingControlPage() {
@@ -117,7 +112,40 @@ export default function EvChargingControlPage() {
         (t) => t.raiserType === "customer" && t.raiserEmail === user.email.toLowerCase()
       )
     : [];
+
+  // India districts present in the dataset, grouped by state/UT for the filter.
+  const districtOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: Array<{ key: string; district: string; state: string }> = [];
+    for (const station of stations) {
+      const key = `${station.state}::${station.district}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({ key, district: station.district, state: station.state });
+    }
+    options.sort(
+      (a, b) => a.state.localeCompare(b.state) || a.district.localeCompare(b.district)
+    );
+    return options;
+  }, [stations]);
+
+  const groupedDistricts = useMemo(() => {
+    const groups = new Map<string, Array<{ key: string; district: string; state: string }>>();
+    for (const option of districtOptions) {
+      const list = groups.get(option.state) ?? [];
+      list.push(option);
+      groups.set(option.state, list);
+    }
+    return Array.from(groups.entries());
+  }, [districtOptions]);
+
+  const knownDistrictNames = useMemo(
+    () => Array.from(new Set(districtOptions.map((o) => o.district))),
+    [districtOptions]
+  );
   const [selectedDistrict, setSelectedDistrict] = useState<string>("All Districts");
+  const [listLimit, setListLimit] = useState<number>(PAGE_SIZE);
+  const [outOfIndia, setOutOfIndia] = useState<boolean>(false);
   const [selectedConnector, setSelectedConnector] = useState<Connector>("CCS2");
 
   // GPS state — starts with a simulated position until the browser grants access.
@@ -170,6 +198,23 @@ export default function EvChargingControlPage() {
         setGpsStatus("Location permission blocked — using simulated position");
       } else if (permission === "granted") {
         setGpsStatus("Location permission granted — click Enable Live GPS");
+        // Permission already granted: take one silent fix so users outside
+        // India are told immediately that the service is unavailable there.
+        try {
+          const pos = await getCurrentPosition({
+            enableHighAccuracy: false,
+            timeout: 8000,
+            maximumAge: 60000,
+          });
+          if (!active) return;
+          setDriverLat(pos.lat);
+          setDriverLng(pos.lng);
+          setAccuracy(pos.accuracy || 0);
+          setUsingRealGps(true);
+          setOutOfIndia(!isInIndia(pos.lat, pos.lng));
+        } catch {
+          // Keep the simulated India position when no fix is available.
+        }
       } else {
         setGpsStatus("GPS ready — click Enable Live GPS to allow location access");
       }
@@ -202,7 +247,7 @@ export default function EvChargingControlPage() {
 
       const map = L.map(container, {
         center: [DEFAULT_LAT, DEFAULT_LNG],
-        zoom: 12,
+        zoom: 5,
         zoomControl: false,
         attributionControl: true,
       });
@@ -280,7 +325,9 @@ export default function EvChargingControlPage() {
     .sort((a, b) => a.distanceKm - b.distanceKm);
 
   const filteredStations = stationsWithDistance.filter(
-    (s) => selectedDistrict === "All Districts" || s.district === selectedDistrict
+    (s) =>
+      selectedDistrict === "All Districts" ||
+      `${s.state}::${s.district}` === selectedDistrict
   );
 
   // Re-draw station pins whenever the visible list or a status changes.
@@ -313,7 +360,7 @@ export default function EvChargingControlPage() {
             <div class="ev-popup-meta">
               📍 ${st.address}, ${st.district}<br/>
               🔌 ${st.connector} · ${st.powerKw} kW<br/>
-              💰 $${st.pricePerKwh}/kWh · 📏 ${st.distanceKm} km away
+              💰 ₹${st.pricePerKwh}/kWh · 📏 ${st.distanceKm} km away
             </div>
           </div>`
         )
@@ -356,6 +403,7 @@ export default function EvChargingControlPage() {
           setDriverLng(pos.lng);
           setAccuracy(pos.accuracy || 0);
           setUsingRealGps(true);
+          setOutOfIndia(!isInIndia(pos.lat, pos.lng));
           setGpsStatus(`GPS active · ±${Math.round(pos.accuracy || 0)} m accuracy`);
         },
         (err) => {
@@ -432,7 +480,11 @@ export default function EvChargingControlPage() {
     if (!result.recorded) {
       if (result.reason === "not_near") {
         setBannerMessage(
-          `You're about ${Math.round(result.distanceMeters ?? 0)} m from '${before.name}'. Broken reports count only within ${REPORT_RADIUS_M} m of the charger.`
+          `Please raise the ticket near the charging station — you're about ${Math.round(result.distanceMeters ?? 0)} m away from '${before.name}'. Reports count only within ${REPORT_RADIUS_M} m of the charger.`
+        );
+      } else if (result.reason === "daily_limit") {
+        setBannerMessage(
+          `You already reported '${before.name}' today. You can report this station again tomorrow.`
         );
       } else if (result.reason === "location_required") {
         setBannerMessage(
@@ -449,7 +501,7 @@ export default function EvChargingControlPage() {
     const nextFaulty = before.reportsCount.faulty + (worked ? 0 : 1);
     if (result.ticketCreated) {
       setBannerMessage(
-        `'${before.name}' reached ${BROKEN_REPORT_THRESHOLD} broken reports → marked Faulty and a repair ticket was opened in your name.`
+        `Ticket raised for '${before.name}' — thank you for reporting it! You can find another working charger nearby, or we will fix this one within 3 hours.`
       );
     } else if (!worked) {
       setBannerMessage(
@@ -471,7 +523,11 @@ export default function EvChargingControlPage() {
     setChatMessages((prev) => [...prev, { role: "user", content: userText }]);
 
     const connector = detectConnectorFromText(userText) ?? selectedConnector;
-    const district = detectDistrictFromText(userText) ?? selectedDistrict;
+    const selectedOption = districtOptions.find((o) => o.key === selectedDistrict);
+    const district =
+      detectDistrictFromText(userText, knownDistrictNames) ??
+      selectedOption?.district ??
+      "All Districts";
     const inDistrict = (s: GeoStation) =>
       district === "All Districts" || s.district === district;
 
@@ -516,7 +572,7 @@ export default function EvChargingControlPage() {
           ...prev,
           {
             role: "assistant",
-            content: `🚗 [${usingRealGps ? "GPS Tracked" : "Position Approx."}] Nearest working & available station in ${best.district} matching ${connector}:\n\n📍 ${best.name} (${best.address})\n📏 Distance: ${best.distanceKm} km from your location\n⚡ Power: ${best.powerKw} kW | 💰 Price: $${best.pricePerKwh}/kWh\n🟢 Status: Verified Working & Free\n\nNavigation route dispatched! Drive safely.`,
+            content: `🚗 [${usingRealGps ? "GPS Tracked" : "Position Approx."}] Nearest working & available station in ${best.district} matching ${connector}:\n\n📍 ${best.name} (${best.address})\n📏 Distance: ${best.distanceKm} km from your location\n⚡ Power: ${best.powerKw} kW | 💰 Price: ₹${best.pricePerKwh}/kWh\n🟢 Status: Verified Working & Free\n\nNavigation route dispatched! Drive safely.`,
             recommendedStationId: best.id,
           },
         ]);
@@ -660,6 +716,46 @@ export default function EvChargingControlPage() {
                 Back to home
               </Link>
             </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (outOfIndia) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+        <header className="border-b border-slate-800 bg-slate-950/95 sticky top-0 z-30">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-600/30">
+                ⚡
+              </div>
+              <span className="font-semibold text-white tracking-tight">
+                EV Station Map &amp; GPS Tracker
+              </span>
+            </Link>
+            <AuthNav />
+          </div>
+        </header>
+        <main className="flex-1 flex items-center justify-center px-4 py-16">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-rose-500/30 p-7 text-center space-y-4 shadow-2xl">
+            <div className="mx-auto h-12 w-12 rounded-2xl bg-rose-600/90 flex items-center justify-center text-xl">
+              📍
+            </div>
+            <h1 className="text-xl font-bold text-white">
+              Sorry, our service is not available outside India.
+            </h1>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              ziacharger currently lists EV chargers in India only. Your GPS location appears
+              to be outside India, so station data is hidden.
+            </p>
+            <Link
+              href="/"
+              className="block py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-600 text-slate-200 font-medium text-sm"
+            >
+              Back to home
+            </Link>
           </div>
         </main>
       </div>
@@ -841,19 +937,30 @@ export default function EvChargingControlPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={selectedDistrict}
-                  onChange={(e) => setSelectedDistrict(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedDistrict(e.target.value);
+                    setListLimit(PAGE_SIZE);
+                  }}
                   className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
                 >
-                  {DISTRICTS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
+                  <option value="All Districts">All Districts</option>
+                  {groupedDistricts.map(([state, list]) => (
+                    <optgroup key={state} label={state}>
+                      {list.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.district}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
 
                 <select
                   value={selectedConnector}
-                  onChange={(e) => setSelectedConnector(e.target.value as Connector)}
+                  onChange={(e) => {
+                    setSelectedConnector(e.target.value as Connector);
+                    setListLimit(PAGE_SIZE);
+                  }}
                   className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
                 >
                   {CONNECTORS.map((c) => (
@@ -866,7 +973,7 @@ export default function EvChargingControlPage() {
             </div>
 
             <div className="space-y-4">
-              {filteredStations.map((st) => {
+              {filteredStations.slice(0, listLimit).map((st) => {
                 const isMatchingConnector = st.connector === selectedConnector;
                 return (
                   <div
@@ -940,7 +1047,7 @@ export default function EvChargingControlPage() {
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">PRICE</span>
-                        <span className="text-emerald-300 font-semibold">${st.pricePerKwh}/kWh</span>
+                        <span className="text-emerald-300 font-semibold">₹{st.pricePerKwh}/kWh</span>
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">REPORTS</span>
@@ -977,6 +1084,17 @@ export default function EvChargingControlPage() {
                   </div>
                 );
               })}
+              {filteredStations.length > listLimit && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setListLimit((n) => n + PAGE_SIZE)}
+                    className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-xs text-slate-200 font-medium"
+                  >
+                    Show more stations ({filteredStations.length - listLimit} remaining)
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

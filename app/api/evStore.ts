@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { INDIA_DISTRICTS } from "./indiaDistricts";
 
 type PersistenceBackend = "mongodb" | "local";
 
@@ -9,7 +10,8 @@ interface LoadDocResult<T> {
   error?: string;
 }
 
-const DB_REQUEST_TIMEOUT_MS = 4000;
+const DB_READ_TIMEOUT_MS = 8000;
+const DB_WRITE_TIMEOUT_MS = 25000;
 
 /**
  * null = unknown (probe next time), true = MongoDB working, false = stay local
@@ -26,7 +28,7 @@ async function loadDoc<T>(key: string): Promise<LoadDocResult<T>> {
   try {
     const res = await fetch(`/api/db?key=${encodeURIComponent(key)}`, {
       cache: "no-store",
-      signal: AbortSignal.timeout(DB_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(DB_READ_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
@@ -52,11 +54,18 @@ async function loadDoc<T>(key: string): Promise<LoadDocResult<T>> {
   }
 }
 
-/** Save the "ev" document via /api/db; localStorage remains the fallback mirror. */
-async function saveDoc(
-  key: string,
-  value: unknown
-): Promise<{ ok: boolean; backend: PersistenceBackend }> {
+interface EvChanges {
+  stations?: { upsert: Station[]; remove: string[] };
+  tickets?: { upsert: Ticket[]; remove: string[] };
+  reports?: { upsert: DriverReport[]; remove: string[] };
+}
+
+/** PUT payload to /api/db (full document or incremental changes). */
+async function putDb(payload: {
+  key: string;
+  value?: unknown;
+  changes?: EvChanges;
+}): Promise<{ ok: boolean; backend: PersistenceBackend }> {
   if (typeof window === "undefined" || remoteEnabled === false) {
     return { ok: false, backend: "local" };
   }
@@ -65,9 +74,9 @@ async function saveDoc(
     const res = await fetch("/api/db", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key, value }),
+      body: JSON.stringify(payload),
       cache: "no-store",
-      signal: AbortSignal.timeout(DB_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(DB_WRITE_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
@@ -84,6 +93,14 @@ async function saveDoc(
   }
 }
 
+/** Save the full "ev" document via /api/db; localStorage remains the fallback mirror. */
+async function saveDoc(
+  key: string,
+  value: unknown
+): Promise<{ ok: boolean; backend: PersistenceBackend }> {
+  return putDb({ key, value });
+}
+
 export type Connector = "CCS2" | "Type 2" | "CHAdeMO" | "Tesla Supercharger";
 export type StationStatus = "Available" | "Charging" | "Faulty" | "Offline";
 export type TicketStatus = "Open" | "In Progress" | "Resolved";
@@ -94,6 +111,7 @@ export interface Station {
   id: string;
   name: string;
   district: string;
+  state: string;
   address: string;
   lat: number;
   lng: number;
@@ -146,6 +164,8 @@ export interface DriverReport {
   distanceMeters: number | null;
   /** True when the report was accepted toward the station's count (within 50 m for broken). */
   counted: boolean;
+  /** India calendar day (YYYY-MM-DD) of the report — enforces one report/user/station/day. */
+  dayKey: string;
 }
 
 export interface EvState {
@@ -163,6 +183,23 @@ export const REPORT_RADIUS_M = 50;
 const STORAGE_KEY = "ziacharger-demo-v1";
 const EV_DOC_KEY = "ev";
 
+/** Keep enough report history to enforce the once-per-day rule across reloads. */
+const MAX_STORED_REPORTS = 500;
+
+/** Calendar day in India (IST): YYYY-MM-DD. */
+function currentIndiaDayKey(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
 export interface ReporterIdentity {
   name: string;
   email: string;
@@ -179,7 +216,7 @@ export interface ReportResult {
   counted: boolean;
   distanceMeters: number | null;
   ticketCreated: boolean;
-  reason?: "login_required" | "location_required" | "not_near";
+  reason?: "login_required" | "location_required" | "not_near" | "daily_limit";
 }
 
 export interface CloserInfo {
@@ -225,144 +262,109 @@ export function ticketRaiserLabel(ticket: Ticket): string {
   return "Raised by: Demo data";
 }
 
-export const INITIAL_STATIONS: Station[] = [
-  {
-    id: "STN-101",
-    name: "Central Metro Hub",
-    district: "Central Business District",
-    address: "124 Market St, Downtown",
-    lat: 1.290270,
-    lng: 103.851959,
-    connector: "CCS2",
-    powerKw: 150,
-    pricePerKwh: 0.28,
-    status: "Available",
-    lastUpdated: "Just now",
-    reportsCount: { working: 14, faulty: 0 },
-  },
-  {
-    id: "STN-102",
-    name: "Northside Express Charger",
-    district: "North District",
-    address: "45 Pine Hill Road",
-    lat: 1.352083,
-    lng: 103.819836,
-    connector: "CCS2",
-    powerKw: 300,
-    pricePerKwh: 0.35,
-    status: "Charging",
-    lastUpdated: "2 mins ago",
-    reportsCount: { working: 22, faulty: 1 },
-  },
-  {
-    id: "STN-103",
-    name: "Southpoint Mall Station",
-    district: "South District",
-    address: "88 Ocean Drive",
-    lat: 1.264360,
-    lng: 103.822360,
-    connector: "Type 2",
-    powerKw: 22,
-    pricePerKwh: 0.20,
-    status: "Available",
-    lastUpdated: "5 mins ago",
-    reportsCount: { working: 8, faulty: 0 },
-  },
-  {
-    id: "STN-104",
-    name: "Industrial Park Gate 3",
-    district: "West Industrial Zone",
-    address: "10 Logistics Way",
-    lat: 1.332900,
-    lng: 103.743600,
-    connector: "CHAdeMO",
-    powerKw: 50,
-    pricePerKwh: 0.30,
-    status: "Faulty",
-    lastUpdated: "12 mins ago",
-    reportsCount: { working: 2, faulty: 5 },
-  },
-  {
-    id: "STN-105",
-    name: "Coastal Marina Bay",
-    district: "East Coastal Corridor",
-    address: "500 Harbor Boulevard",
-    lat: 1.300000,
-    lng: 103.870000,
-    connector: "Tesla Supercharger",
-    powerKw: 250,
-    pricePerKwh: 0.32,
-    status: "Available",
-    lastUpdated: "1 min ago",
-    reportsCount: { working: 19, faulty: 0 },
-  },
-  {
-    id: "STN-106",
-    name: "Tech Park Station B",
-    district: "West Industrial Zone",
-    address: "14 Innovation Avenue",
-    lat: 1.340000,
-    lng: 103.750000,
-    connector: "Type 2",
-    powerKw: 50,
-    pricePerKwh: 0.25,
-    status: "Offline",
-    lastUpdated: "1 hour ago",
-    reportsCount: { working: 5, faulty: 3 },
-  },
-  {
-    id: "STN-107",
-    name: "North Valley Supercharger",
-    district: "North District",
-    address: "302 High Valley Road",
-    lat: 1.380000,
-    lng: 103.830000,
-    connector: "CCS2",
-    powerKw: 200,
-    pricePerKwh: 0.30,
-    status: "Available",
-    lastUpdated: "Just now",
-    reportsCount: { working: 11, faulty: 0 },
-  },
+const STATION_CONNECTORS: Connector[] = [
+  "CCS2",
+  "Type 2",
+  "CHAdeMO",
+  "Tesla Supercharger",
 ];
+const STATION_POWER_OPTIONS = [22, 50, 60, 120, 150, 200, 250, 300];
+const STATION_PRICE_OPTIONS = [12, 14, 15, 16, 18, 20, 22, 24]; // ₹ per kWh
 
-const INITIAL_TICKETS: Ticket[] = [
-  {
-    id: "TICK-801",
-    stationId: "STN-104",
-    stationName: "Industrial Park Gate 3",
-    issue: "Status set to Faulty by operator (Communication error)",
-    source: "Auto (Fault Status)",
-    status: "Open",
-    time: "12 mins ago",
-    raiserType: "demo",
-    raiserName: "",
-    raiserEmail: "",
-    raisedAt: "",
-  },
-];
+/** Move a coordinate by `meters` along a compass bearing (0 = north). */
+function offsetMeters(
+  lat: number,
+  lng: number,
+  meters: number,
+  bearingDeg: number
+): [number, number] {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const dLat = (meters * Math.cos(rad)) / 111320;
+  const dLng =
+    (meters * Math.sin(rad)) / (111320 * Math.cos((lat * Math.PI) / 180));
+  return [Number((lat + dLat).toFixed(6)), Number((lng + dLng).toFixed(6))];
+}
 
-const INITIAL_REPORTS: DriverReport[] = [
-  {
-    id: "REP-801",
-    stationId: "STN-104",
-    stationName: "Industrial Park Gate 3",
-    worked: false,
-    time: "12 mins ago",
-    reporterName: "",
-    reporterEmail: "",
-    lat: null,
-    lng: null,
-    accuracy: null,
-    distanceMeters: null,
-    counted: false,
-  },
-  {
-    id: "REP-802",
-    stationId: "STN-102",
-    stationName: "Northside Express Charger",
-    worked: true,
-    time: "25 mins ago",
+/**
+ * Build the India demo dataset: 2 chargers for every district (763 districts =
+ * 1526 stations). Coordinates sit ~35–75 m from a mapped hotel anchor (the
+ * hotel itself is never stored or shown).
+ */
+function buildIndiaStations(): Station[] {
+  const stations: Station[] = [];
+
+  INDIA_DISTRICTS.forEach((row, idx) => {
+    const district = row.district.replace(/\s+/g, " ").trim();
+    const state = row.state;
+    for (let k = 0; k < 2; k += 1) {
+      const i = idx * 2 + k;
+      const [lat, lng] = offsetMeters(
+        row.lat,
+        row.lng,
+        k === 0 ? 36 : 74,
+        (idx * 137 + k * 113 + 15) % 360
+      );
+
+      let status: StationStatus = "Available";
+      if (i % 113 === 5) status = "Faulty";
+      else if (i % 157 === 9) status = "Offline";
+      else if (i % 13 === 4) status = "Charging";
+
+      const working = (i * 7 + 3) % 31;
+      const faulty = status === "Faulty" ? 6 + (i % 4) : (i * 3) % 4;
+
+      stations.push({
+        id: `STN-IN-${String(i + 1).padStart(4, "0")}`,
+        name: `${district} ${k === 0 ? "City EV Hub" : "Express EV Hub"}`,
+        district,
+        state,
+        address: `${k === 0 ? "Main Road" : "Station Road"}, ${district}, ${state}`,
+        lat,
+        lng,
+        connector: STATION_CONNECTORS[(idx + k) % STATION_CONNECTORS.length],
+        powerKw: STATION_POWER_OPTIONS[(idx * 3 + k * 4) % STATION_POWER_OPTIONS.length],
+        pricePerKwh: STATION_PRICE_OPTIONS[(idx * 5 + k * 2) % STATION_PRICE_OPTIONS.length],
+        status,
+        lastUpdated: i % 9 === 0 ? "Just now" : `${(i % 25) + 1} mins ago`,
+        reportsCount: { working, faulty },
+      });
+    }
+  });
+
+  return stations;
+}
+
+export const INITIAL_STATIONS: Station[] = buildIndiaStations();
+
+function buildInitialTickets(stations: Station[]): Ticket[] {
+  return stations
+    .filter((s) => s.status === "Faulty" || s.status === "Offline")
+    .slice(0, 4)
+    .map((s, i) => ({
+      id: `TICK-${801 + i}`,
+      stationId: s.id,
+      stationName: s.name,
+      issue:
+        s.status === "Faulty"
+          ? "Status set to Faulty by operator (Communication error)"
+          : "Status set to Offline by operator",
+      source: "Auto (Fault Status)",
+      status: i % 2 === 0 ? "Open" : "In Progress",
+      time: "12 mins ago",
+      raiserType: "demo",
+      raiserName: "",
+      raiserEmail: "",
+      raisedAt: "",
+    }));
+}
+
+function buildInitialReports(stations: Station[]): DriverReport[] {
+  return stations.slice(0, 3).map((s, i) => ({
+    id: `REP-${801 + i}`,
+    stationId: s.id,
+    stationName: s.name,
+    worked: i !== 1,
+    time: `${(i + 1) * 10} mins ago`,
     reporterName: "",
     reporterEmail: "",
     lat: null,
@@ -370,22 +372,31 @@ const INITIAL_REPORTS: DriverReport[] = [
     accuracy: null,
     distanceMeters: null,
     counted: true,
-  },
-  {
-    id: "REP-803",
-    stationId: "STN-106",
-    stationName: "Tech Park Station B",
-    worked: false,
-    time: "1 hour ago",
-    reporterName: "",
-    reporterEmail: "",
-    lat: null,
-    lng: null,
-    accuracy: null,
-    distanceMeters: null,
-    counted: false,
-  },
-];
+    dayKey: "",
+  }));
+}
+
+const INITIAL_TICKETS: Ticket[] = buildInitialTickets(INITIAL_STATIONS);
+const INITIAL_REPORTS: DriverReport[] = buildInitialReports(INITIAL_STATIONS);
+
+/** True when the stored station list is the current India dataset (1526 stations). */
+function isIndiaDataset(stations: unknown): stations is Station[] {
+  if (!Array.isArray(stations) || stations.length !== INDIA_DISTRICTS.length * 2) {
+    return false;
+  }
+  const first = stations[0] as Partial<Station> | undefined;
+  const last = stations[stations.length - 1] as Partial<Station> | undefined;
+  return Boolean(
+    first &&
+      last &&
+      typeof first.state === "string" &&
+      typeof last.state === "string" &&
+      typeof first.id === "string" &&
+      first.id.startsWith("STN-IN-") &&
+      typeof last.id === "string" &&
+      last.id.startsWith("STN-IN-")
+  );
+}
 
 function normalizeTicket(raw: Partial<Ticket>): Ticket {
   const raiserType: TicketRaiserType =
@@ -429,6 +440,7 @@ function normalizeReport(raw: Partial<DriverReport>): DriverReport {
     accuracy: typeof raw.accuracy === "number" ? raw.accuracy : null,
     distanceMeters: typeof raw.distanceMeters === "number" ? raw.distanceMeters : null,
     counted: Boolean(raw.counted),
+    dayKey: typeof raw.dayKey === "string" ? raw.dayKey : "",
   };
 }
 
@@ -456,6 +468,8 @@ let state: EvState = cloneInitialState();
 const SERVER_SNAPSHOT: EvState = state;
 const listeners = new Set<() => void>();
 let hydrated = false;
+/** Incremented on every local state mutation; late remote GETs must not clobber it. */
+let stateVersion = 0;
 
 function emit() {
   listeners.forEach((listener) => listener());
@@ -470,16 +484,100 @@ function saveLocal() {
   }
 }
 
+/** Snapshot + diff helpers: send only changed entities to MongoDB. */
+let lastSynced: EvState | null = null;
+let saveInFlight = false;
+let saveQueued = false;
+
+function snapshotState(): EvState {
+  return {
+    stations: state.stations.map((s) => ({
+      ...s,
+      reportsCount: { ...s.reportsCount },
+    })),
+    tickets: state.tickets.map((t) => ({ ...t })),
+    reports: state.reports.map((r) => ({ ...r })),
+  };
+}
+
+function diffById<T extends { id: string }>(
+  prev: T[],
+  next: T[]
+): { upsert: T[]; remove: string[] } {
+  const prevById = new Map<string, string>();
+  for (const item of prev) prevById.set(item.id, JSON.stringify(item));
+  const nextIds = new Set(next.map((x) => x.id));
+  return {
+    upsert: next.filter((item) => prevById.get(item.id) !== JSON.stringify(item)),
+    remove: prev.filter((item) => !nextIds.has(item.id)).map((item) => item.id),
+  };
+}
+
+function diffState(prev: EvState, next: EvState): EvChanges {
+  return {
+    stations: diffById(prev.stations, next.stations),
+    tickets: diffById(prev.tickets, next.tickets),
+    reports: diffById(prev.reports, next.reports),
+  };
+}
+
+function isEmptyChanges(changes: EvChanges): boolean {
+  return [changes.stations, changes.tickets, changes.reports].every(
+    (d) => !d || (d.upsert.length === 0 && d.remove.length === 0)
+  );
+}
+
+function scheduleRemoteSave() {
+  if (typeof window === "undefined" || remoteEnabled === false) return;
+  if (saveInFlight) {
+    saveQueued = true;
+    return;
+  }
+  saveInFlight = true;
+  void (async () => {
+    try {
+      for (;;) {
+        const snap = snapshotState();
+        const changes = lastSynced ? diffState(lastSynced, snap) : null;
+        let res: { ok: boolean; backend: PersistenceBackend };
+
+        if (changes === null) {
+          // No baseline yet (first seed/reset): send the full document.
+          res = await saveDoc(EV_DOC_KEY, {
+            stations: snap.stations,
+            tickets: snap.tickets,
+            reports: snap.reports,
+          });
+        } else if (isEmptyChanges(changes)) {
+          res = { ok: true, backend: "mongodb" };
+        } else {
+          res = await putDb({ key: EV_DOC_KEY, changes });
+        }
+
+        if (res.ok && res.backend === "mongodb") {
+          lastSynced = snap;
+        } else if (!res.ok) {
+          saveQueued = false;
+          break;
+        }
+        if (!saveQueued) break;
+        saveQueued = false;
+      }
+    } finally {
+      saveInFlight = false;
+      if (saveQueued) {
+        saveQueued = false;
+        scheduleRemoteSave();
+      }
+    }
+  })();
+}
+
 function persist() {
   // Always keep a localStorage mirror so the app keeps working if MongoDB is
   // not configured or goes down mid-session.
   saveLocal();
-  if (typeof window === "undefined") return;
-  void saveDoc(EV_DOC_KEY, {
-    stations: state.stations,
-    tickets: state.tickets,
-    reports: state.reports,
-  });
+  scheduleRemoteSave();
 }
 
 function readStorage(): EvState | null {
@@ -488,7 +586,12 @@ function readStorage(): EvState | null {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<EvState>;
-    if (!parsed || !Array.isArray(parsed.stations) || !Array.isArray(parsed.tickets)) {
+    if (
+      !parsed ||
+      !Array.isArray(parsed.stations) ||
+      !Array.isArray(parsed.tickets) ||
+      !isIndiaDataset(parsed.stations)
+    ) {
       return null;
     }
     return normalizeState({
@@ -516,10 +619,18 @@ function hydrate() {
 
   // 2) If MONGODB_URL is configured and reachable, prefer MongoDB.
   void (async () => {
+    const versionAtFetch = stateVersion;
     const remote = await loadDoc<Partial<EvState>>(EV_DOC_KEY);
+    // A slow remote GET must never overwrite changes the user made meanwhile.
+    if (stateVersion !== versionAtFetch) return;
     if (!remote.configured || remote.backend !== "mongodb") return;
 
-    if (remote.value && Array.isArray(remote.value.stations) && Array.isArray(remote.value.tickets)) {
+    if (
+      remote.value &&
+      Array.isArray(remote.value.stations) &&
+      Array.isArray(remote.value.tickets) &&
+      isIndiaDataset(remote.value.stations)
+    ) {
       state = normalizeState({
         stations: remote.value.stations as Station[],
         tickets: remote.value.tickets as Array<Partial<Ticket>>,
@@ -527,15 +638,23 @@ function hydrate() {
           ? (remote.value.reports as Array<Partial<DriverReport>>)
           : [],
       });
+      lastSynced = snapshotState();
       saveLocal();
       emit();
     } else {
-      // First run against an empty MongoDB: seed it with the current demo state.
-      await saveDoc(EV_DOC_KEY, {
+      // Empty database, or data from the old (non-India) dataset: seed/reset
+      // with the current India demo state.
+      if (remote.value) {
+        state = cloneInitialState();
+        saveLocal();
+        emit();
+      }
+      const saved = await saveDoc(EV_DOC_KEY, {
         stations: state.stations,
         tickets: state.tickets,
         reports: state.reports,
       });
+      if (saved.ok && saved.backend === "mongodb") lastSynced = snapshotState();
     }
   })();
 }
@@ -543,6 +662,7 @@ function hydrate() {
 function reloadFromStorage() {
   const stored = readStorage();
   if (stored) {
+    stateVersion += 1;
     state = stored;
     emit();
   }
@@ -564,6 +684,7 @@ function getServerSnapshot() {
 }
 
 function updateState(updater: (prev: EvState) => EvState) {
+  stateVersion += 1;
   state = updater(state);
   persist();
   emit();
@@ -622,6 +743,18 @@ export function reportStation(
     const cleanEmail = (reporter?.email ?? "").trim().toLowerCase();
     if (!cleanEmail) {
       result = { ...result, reason: "login_required" };
+      return prev;
+    }
+
+    const dayKey = currentIndiaDayKey();
+    const alreadyReportedToday = prev.reports.some(
+      (r) =>
+        r.stationId === stationId &&
+        r.reporterEmail.toLowerCase() === cleanEmail &&
+        r.dayKey === dayKey
+    );
+    if (alreadyReportedToday) {
+      result = { ...result, reason: "daily_limit" };
       return prev;
     }
 
@@ -707,6 +840,7 @@ export function reportStation(
           : null,
       distanceMeters: distance,
       counted: true,
+      dayKey,
     };
 
     result = {
@@ -729,7 +863,7 @@ export function reportStation(
           : s
       ),
       tickets,
-      reports: [report, ...prev.reports].slice(0, 50),
+      reports: [report, ...prev.reports].slice(0, MAX_STORED_REPORTS),
     };
   });
 
@@ -907,7 +1041,9 @@ export function markThankYouSent(ticketId: string) {
 /** Restore the demo data to its initial state. */
 export function resetDemoData() {
   hydrated = true;
+  stateVersion += 1;
   state = cloneInitialState();
+  lastSynced = null; // force a full document save
   persist();
   emit();
 }

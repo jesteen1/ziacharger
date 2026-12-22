@@ -28,7 +28,7 @@ for (const vp of VIEWPORTS) {
     isMobile: vp.width < 600,
     hasTouch: vp.width < 1024,
     permissions: ["geolocation"],
-    geolocation: { latitude: 1.2955, longitude: 103.8465, accuracy: 25 },
+    geolocation: { latitude: 28.6139, longitude: 77.209, accuracy: 25 },
   });
 
 // The customer app now requires a logged-in user — set a demo session for these checks.

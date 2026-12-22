@@ -15,29 +15,43 @@
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 110,
-          "left": -146,
+          "right": 220,
+          "left": -36,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 366,
-          "left": 110,
+          "right": 476,
+          "left": 220,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 110,
-          "left": -146,
+          "right": 220,
+          "left": -36,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 366,
-          "left": 110,
+          "right": 476,
+          "left": 220,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 220,
+          "left": -36,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 476,
+          "left": 220,
           "width": 256
         }
       ]
@@ -60,43 +74,43 @@
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 55,
-          "left": -201,
+          "right": 235,
+          "left": -21,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 567,
-          "left": 311,
+          "right": 491,
+          "left": 235,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 55,
-          "left": -201,
+          "right": 235,
+          "left": -21,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 567,
-          "left": 311,
+          "right": 491,
+          "left": 235,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 55,
-          "left": -201,
+          "right": 235,
+          "left": -21,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 567,
-          "left": 311,
+          "right": 491,
+          "left": 235,
           "width": 256
         }
       ]
@@ -119,22 +133,43 @@
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 244,
-          "left": -12,
+          "right": 168,
+          "left": -88,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 244,
-          "left": -12,
+          "right": 936,
+          "left": 680,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 244,
-          "left": -12,
+          "right": 168,
+          "left": -88,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 936,
+          "left": 680,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 168,
+          "left": -88,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 936,
+          "left": 680,
           "width": 256
         },
         {
@@ -164,43 +199,22 @@
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 116,
-          "left": -140,
+          "right": 1064,
+          "left": 808,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 1140,
-          "left": 884,
+          "right": 1064,
+          "left": 808,
           "width": 256
         },
         {
           "tag": "img",
           "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 116,
-          "left": -140,
-          "width": 256
-        },
-        {
-          "tag": "img",
-          "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 1140,
-          "left": 884,
-          "width": 256
-        },
-        {
-          "tag": "img",
-          "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 116,
-          "left": -140,
-          "width": 256
-        },
-        {
-          "tag": "img",
-          "cls": "leaflet-tile leaflet-tile-loaded",
-          "right": 1140,
-          "left": 884,
+          "right": 1064,
+          "left": 808,
           "width": 256
         },
         {
@@ -226,7 +240,50 @@
       "viewportWidth": 1440,
       "scrollWidth": 1440,
       "hasHorizontalOverflow": false,
-      "offenders": []
+      "offenders": [
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 248,
+          "left": -8,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 1528,
+          "left": 1272,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 248,
+          "left": -8,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 1528,
+          "left": 1272,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 248,
+          "left": -8,
+          "width": 256
+        },
+        {
+          "tag": "img",
+          "cls": "leaflet-tile leaflet-tile-loaded",
+          "right": 1528,
+          "left": 1272,
+          "width": 256
+        }
+      ]
     },
     "errors": []
   }

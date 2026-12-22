@@ -75,6 +75,27 @@ export default function VerifyOtpForm({
 
   return (
     <div className="space-y-5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center text-white shadow-lg shadow-emerald-600/30">
+            ⚡
+          </div>
+          <span className="font-semibold text-white tracking-tight">ziacharger</span>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-full">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          Email verification
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-500">
+        <span className="text-emerald-300">✓ Account created</span>
+        <span className="text-slate-700">───</span>
+        <span className="text-white">2 · Verify email</span>
+        <span className="text-slate-700">───</span>
+        <span>3 · Start driving</span>
+      </div>
+
       <div>
         <span className="text-xs font-mono uppercase text-emerald-400">Verify email</span>
         <h2 className="text-2xl font-bold text-white mt-1">Enter your OTP</h2>

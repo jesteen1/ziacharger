@@ -17,7 +17,7 @@ const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   recordVideo: { dir: rawDir, size: { width: 1440, height: 900 } },
   permissions: ["geolocation"],
-  geolocation: { latitude: 1.2955, longitude: 103.8465, accuracy: 25 },
+  geolocation: { latitude: 28.6139, longitude: 77.209, accuracy: 25 },
   colorScheme: "dark",
 });
 
@@ -66,8 +66,8 @@ await page.waitForTimeout(1400);
 await page.getByRole("button", { name: /Enable live GPS tracking/i }).click();
 await page.waitForTimeout(1800);
 
-// 6) Report STN-101 broken 10 times
-const card = page.locator("div.p-5.rounded-2xl", { hasText: "STN-101" }).first();
+// 6) Report STN-IN-0329 broken 10 times
+const card = page.locator("div.p-5.rounded-2xl", { hasText: "STN-IN-0329" }).first();
 await card.scrollIntoViewIfNeeded();
 await page.waitForTimeout(500);
 const brokenBtn = card.getByRole("button", { name: /Broken/i });
@@ -94,7 +94,7 @@ await page.waitForTimeout(600);
 
 const stationRow = page
   .locator("div.p-4.rounded-xl", { hasText: "broken reports:" })
-  .filter({ hasText: "Central Metro Hub" })
+  .filter({ hasText: "Central Delhi City EV Hub" })
   .first();
 await stationRow.scrollIntoViewIfNeeded();
 await stationRow.getByRole("button", { name: "Available", exact: true }).click();

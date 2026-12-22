@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isMailConfigured, sendMail } from "@/app/api/mailer";
+import { buildOtpEmail } from "../../emailTemplates";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,21 +68,13 @@ export async function POST(request: Request) {
     return noStore({ sent: false, error: "Too many OTP emails requested. Try again later." }, 429);
   }
 
-  const safeName = escapeHtml(name);
+  const built = buildOtpEmail({ name, otp });
   const result = await sendMail({
     to: email,
-    subject: `${otp} is your ziacharger verification code`,
-    text: `Hi ${name},\n\nYour ziacharger verification code is ${otp}.\nIt expires in 10 minutes.\n\nIf you didn't request this, you can ignore this email.\n\n— ziacharger`,
-    html: `<div style="font-family:Arial,Helvetica,sans-serif;background:#0f172a;padding:24px;">
-  <div style="max-width:480px;margin:0 auto;background:#111827;border:1px solid #1e293b;border-radius:16px;padding:28px;color:#e2e8f0;">
-    <div style="font-size:12px;letter-spacing:1px;color:#34d399;font-weight:700;">ZIACHARGER</div>
-    <h2 style="margin:8px 0 16px;color:#ffffff;">Verify your email</h2>
-    <p style="font-size:14px;line-height:1.6;color:#cbd5e1;margin:0 0 8px;">Hi ${safeName},</p>
-    <p style="font-size:14px;line-height:1.6;color:#cbd5e1;margin:0 0 18px;">Your ziacharger verification code is:</p>
-    <div style="font-size:32px;font-weight:700;letter-spacing:8px;color:#34d399;background:#020617;border:1px solid #1e293b;border-radius:12px;padding:16px;text-align:center;">${otp}</div>
-    <p style="font-size:12px;line-height:1.6;color:#94a3b8;margin:18px 0 0;">This code expires in 10 minutes. If you didn't request this, you can ignore this email.</p>
-  </div>
-</div>`,
+    subject: built.subject,
+    text: built.text,
+    html: built.html,
+    attachments: built.attachments,
   });
 
   if (!result.sent) {

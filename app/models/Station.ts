@@ -5,6 +5,7 @@ const stationSchema = new Schema(
     stationId: { type: String, required: true, unique: true, index: true, trim: true },
     name: { type: String, required: true, trim: true },
     district: { type: String, required: true, trim: true },
+    state: { type: String, default: "", trim: true },
     address: { type: String, required: true, trim: true },
     lat: { type: Number, required: true },
     lng: { type: Number, required: true },

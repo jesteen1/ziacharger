@@ -20,7 +20,9 @@ ziacharger shows **live station status**, tracks your real position with browser
 - **Interactive map** — Leaflet map with Esri street tiles, colour-coded station pins, popups, auto-fit bounds, "My location" recenter, driver dot + accuracy circle.
 - **Station status control (maintenance only)** — Available / Charging / Faulty / Offline. Only the maintenance team changes a station's state (from the maintenance console at `/maintenance`); changes update map pins, the station list and the agent's answers.
 - **Zia Agent assistant** — ranks stations by distance and connector (CCS2, Type 2, CHAdeMO, Tesla Supercharger); understands connector and district names in plain text.
-- **Driver reports (logged-in, 50 m GPS check)** — 👍 Worked / 👎 Broken. A broken report counts only when the user's live GPS is within **50 m** of the charger. Ten counted broken reports flip an Available/Charging station to Faulty and open a repair ticket raised by the **last reporter**.
+- **Driver reports (logged-in, 50 m GPS check, one per day)** — 👍 Worked / 👎 Broken. One report per user per station per India calendar day. A broken report counts only when the user's live GPS is within **50 m** of the charger; otherwise the banner asks to raise the ticket near the charging station and shows the measured distance. Ten counted broken reports flip an Available/Charging station to Faulty and open a repair ticket raised by the **last reporter**; the ticket-raised banner thanks the reporter, suggests another working charger, and says it will be fixed within 3 hours.
+- **All-India demo coverage** — **763 districts** across 36 states/UTs, **2 chargers per district = 1,526 stations**. Each charger sits 36–74 m from a mapped hotel anchor (the hotel is never stored or highlighted in the UI). District filter grouped by state; list paged; prices in ₹.
+- **India-only service** — if the live GPS position is outside India, the customer portal hides all station data and shows **"Sorry, our service is not available outside India."** Simulated default position is New Delhi.
 - **Accounts & email OTP** — signup/login pages with bcrypt passwords and a 6-digit OTP sent by email (never shown on screen). Login is required to use the customer app; roles: `user` (default) and `maintenance`.
 - **Ticket ownership** — customers see only tickets they raised (**My Raised Tickets**) with live status and a thank-you once closed. Hovering any ticket shows `Raised by: Customer/Staff — name`.
 - **Maintenance console (role-gated)** — `/maintenance` requires a logged-in `maintenance` account: all repair tickets, broken-report list, station state control, GPS-required ticket closure and a closure log. Closing saves the staff name, email, time and live GPS location, sets the station back to Available, and sends a thank-you email to the customer who raised it.
@@ -33,13 +35,13 @@ ziacharger shows **live station status**, tracks your real position with browser
 
 ![Maintenance console](screenshots/maintenance-console.png)
 
-Two-pane demo video (customer + maintenance): `screenshots/demo/ev-station-two-tabs.mp4` (74 s, 1920×1080).
+Two-pane demo video (customer + maintenance): `screenshots/demo/ev-station-two-tabs.mp4` (87 s, 1920×1080, India dataset).
 
 ## How it works
 
 1. Create an account at `/signup` (OTP sent by email) and log in — the customer app (`/ev-stations`) requires login. Maintenance staff create their account at `/maintenance/signup` after the admin-password check.
 2. Click **Enable Live GPS** — the browser asks for location permission; `getCurrentPosition()` returns the first fix and `watchPosition()` starts sending live updates.
-3. Pick a connector / district. Stations sort by real distance from your position and the map shows your dot with an accuracy circle.
+3. Pick a connector / district (grouped by state/UT) or search in the maintenance console. Stations sort by real distance from your position; the map covers India and shows your dot with an accuracy circle.
 4. Ask the Zia Agent (or use a quick chip): *"Nearest CCS2 charger"*, *"Show faulty stations"*, *"Any Tesla Supercharger nearby?"*.
 5. Send driver feedback — 👍 Worked or 👎 Broken. Broken needs a live GPS fix **within 50 m** of the charger to count; the 10th counted broken report flags the station as Faulty and opens a ticket in the last reporter's name.
 6. Maintenance staff open **Maintenance** (`/maintenance`) to work tickets: Start repair → **Close ticket** (live GPS required; saves their name, email, time and location), review the closure log and broken reports, and set station states. Only this page can change a station's state.
@@ -137,9 +139,11 @@ npm start -- -p 3010   # http://localhost:3010
 | `node scripts/test-permission-revoke.mjs` | Simulates revoking location mid-watch → checks auto stop + UI reset |
 | `node scripts/test-auth-pages.mjs` | E2E: signup → email OTP → login/logout, bcrypt + role storage; OTP never shown on screen (mail request intercepted for the code) |
 | `node scripts/test-maintenance-signup.mjs` | Admin-password gate (wrong rejected / right unlocks), maintenance signup → role `maintenance`, normal user blocked, logged-out gates |
-| `node scripts/test-ticket-lifecycle.mjs` | E2E: 50 m GPS rule (200 m ignored), 10 reports → Faulty + ticket by last reporter, My Raised Tickets filtering, hover labels, GPS-blocked close rejected, close audit + closure log, thank-you email + in-app thank-you, staff ticket attribution |
+| `node scripts/test-ticket-lifecycle.mjs` | E2E: 50 m GPS rule with distance prompt, one report/user/station/day limit, 10 reports → Faulty + ticket by last reporter + thank-you/3-hour message, My Raised Tickets filtering, hover labels, GPS-blocked close rejected, close audit + closure log, thank-you email + in-app thank-you, staff ticket attribution |
+| `node scripts/test-india-geo.mjs` | E2E: India dataset (763 districts → 1,526 stations, 2 per district, district filter grouped by state, paging) + inside-India variants (Delhi, Port Blair, Mumbai) + outside-India block (Colombo, Singapore) |
 | `node scripts/test-otp-emailed-ui.mjs` | Mocked email-success UI check: "Check your inbox", no demo code, verify + redirect |
 | `node scripts/test-otp-email.mjs` | Real Gmail E2E (needs SMTP egress): signup sends email, waits for `/tmp/zia-otp-code.txt` with the code, verifies |
+| `node scripts/test-otp-mail-e2e.mjs` | Hybrid inbox test: app OTP captured, emailed via the Gmail connection, code extracted from the real inbox, then entered in the signup UI |
 | `BASE_URL=... node scripts/demo-two-tabs.mjs` | Records the two-pane demo video (left: customer, right: maintenance; needs a MongoDB-backed server) → `screenshots/demo/ev-station-two-tabs.mp4` |
 
 ## Project structure
@@ -156,16 +160,20 @@ ev_charger_station/
 │   │   └── index.ts           # re-exports all models
 │   ├── api/
 │   │   ├── db/route.ts        # GET/PUT /api/db → await connect() + Mongoose models
+│   │   ├── indiaDistricts.ts  # 763 India districts (2 chargers each; hotel anchor coords, hotel hidden)
+│   │   ├── indiaGeo.ts        # India boundary polygon + isInIndia(lat,lng)
 │   │   ├── otp/send/route.ts  # POST /api/otp/send → Gmail SMTP OTP email (Nodemailer)
 │   │   ├── auth/maintenance/route.ts  # POST /api/auth/maintenance → env MAINTENANCE_PASS check
 │   │   ├── notify/route.ts    # POST /api/notify → thank-you email after a ticket is closed
-│   │   ├── mailer.ts          # Shared server Nodemailer Gmail transport + sendMail()
+│   │   ├── mailer.ts          # Shared server Nodemailer Gmail transport + sendMail() (CID attachments)
+│   │   ├── emailTemplates.ts  # Branded dark-emerald OTP + thank-you email templates
+│   │   ├── emailLogo.ts       # Embedded ziacharger logo PNG (base64) for email CID
 │   │   ├── authStore.ts       # bcrypt users, roles, OTP hashing/expiry, session (localStorage)
 │   │   ├── evStore.ts         # Stations, tickets, reports — MongoDB if connected, else localStorage
 │   │   └── gpstracker.js      # GPS helper (permission, fix, watch, 5s polling)
 │   ├── components/
 │   │   ├── AuthNav.tsx        # Log in / Sign up / user chip + Log out
-│   │   └── VerifyOtpForm.tsx  # 6-digit OTP input, inbox / not-sent notice, countdown, resend
+│   │   └── VerifyOtpForm.tsx  # Branded OTP screen: logo/step header, 6-digit input, inbox notice, countdown, resend
 │   ├── page.tsx               # Home / intro page
 │   ├── ev-stations/page.tsx   # Customer page: live map, stations, Zia Agent, read-only tickets
 │   ├── maintenance/page.tsx   # Maintenance: role gate, tickets (GPS close), closure log, station states
@@ -187,14 +195,14 @@ ev_charger_station/
 
 ## Demo data note
 
-Station data in this demo is **simulated** (7 stations with mixed statuses, coordinates around Singapore). Changes are stored in the app data store (`app/api/evStore.ts`) — **MongoDB when `MONGODB_URL` is set and reachable, otherwise browser `localStorage`** (shared between the customer page and maintenance console). Auth data (users/session/OTP) stays in `localStorage`. The design is built to connect to real chargers through OCPP or public APIs later.
+Station data is a **simulated all-India demo**: **763 districts × 2 chargers = 1,526 stations** across 36 states/UTs (`app/api/indiaDistricts.ts`). District rows come from GeoNames (ADM2); each charger is placed **36–74 m from a mapped OSM hotel anchor** — the hotel is never stored or shown. Old non-India data is ignored and re-seeded with this dataset. Changes are stored in `app/api/evStore.ts` — **MongoDB when `MONGODB_URL` is set and reachable, otherwise browser `localStorage`** (shared between customer page and maintenance console). Auth data (users/session/OTP) stays in `localStorage`. The design is built to connect to real chargers through OCPP or public APIs later.
 
 ## MongoDB backend (Mongoose models) + localStorage fallback
 
 - Copy `.env.example` → `.env` (git-ignored) or `.env.local`; set `MONGODB_URL` and optional `MONGODB_DB` (default `ziacharger`).
 - **Connection** — root `db.js` (server-only) exports `connect()`, `verifyMongoConnection()`, `isMongoConfigured()`, `resetMongoConnection()`. `connect()` calls `await mongoose.connect(MONGODB_URL, { dbName })` once (cached); routes call `await connect()` and then Mongoose model methods.
 - **Models** (`app/models/`):
-  - `Station` → `stations` — stationId, name, district, address, lat/lng, connector, powerKw, pricePerKwh, status, lastUpdated, reportsCount
+  - `Station` → `stations` — stationId, name, district, state, address, lat/lng, connector, powerKw, pricePerKwh, status, lastUpdated, reportsCount
   - `Ticket` → `tickets` — ticketId, stationId, stationName, issue, source, status, time + raiser (`raiserType`, `raiserName`, `raiserEmail`, `raisedAt`) + closure audit (`closedByName`, `closedByEmail`, `closedAt`, `closeLat`, `closeLng`, `closeAccuracy`, `thankYouSent`)
   - `DriverReport` → `driverreports` — reportId, stationId, stationName, worked, time + reporter (`reporterName`, `reporterEmail`) + location (`lat`, `lng`, `accuracy`, `distanceMeters`, `counted`)
   - `User` → `users` — person/account: name, email (unique), role (`user` | `maintenance`), emailVerified, passwordHash (bcrypt, `select:false`), otpHash/otpExpiresAt/otpAttempts
@@ -207,7 +215,7 @@ Station data in this demo is **simulated** (7 stations with mixed statuses, coor
 ## Email delivery (OTP + thank-you) — Gmail SMTP
 
 - OTP codes are **never displayed** anywhere in the UI. Verification is email-only.
-- `POST /api/otp/send` (`app/api/otp/send/route.ts`, Node runtime) validates the JSON body (`email`, 6-digit `otp`, optional `name`), rate-limits to **5 requests per email per 10 minutes** (in-memory, best effort), and sends the code through **Nodemailer** using Gmail SMTP (`smtp.gmail.com:465`, secure) via the shared helper `app/api/mailer.ts`.
+- `POST /api/otp/send` (`app/api/otp/send/route.ts`, Node runtime) validates the JSON body (`email`, 6-digit `otp`, optional `name`), rate-limits to **5 requests per email per 10 minutes** (in-memory, best effort), and sends the code through **Nodemailer** using Gmail SMTP (`smtp.gmail.com:465`, secure) via the shared helper `app/api/mailer.ts`. Emails use the branded dark-emerald ziacharger template (`app/api/emailTemplates.ts`): embedded logo (CID attachment from `app/api/emailLogo.ts`), big code block, expiry + security notes and an app feature strip; thank-you emails use the same design. Previews: `screenshots/otp-email-preview.png`, `screenshots/thankyou-email-preview.png`.
 - Env keys (in `.env`, git-ignored): `GMAIL_USER` and `GMAIL_APP_PASSWORD` (16-character Google App Password — spaces stripped, stored only in `.env`).
 - Response: `{ sent: true }` on success, `{ sent: false, error }` on validation/config/rate-limit/SMTP failure. The form shows "Check your inbox" (green, countdown) only when `emailed === true`; otherwise "Email not sent — tap Resend code" (amber) and no code.
 - `POST /api/notify` (`app/api/notify/route.ts`): after a maintenance user closes a customer-raised ticket the console calls it with `{ type: "ticket-closed", to, name, stationName, ticketId }`; it sends the automatic thank-you email through the same mailer and the ticket is marked `thankYouSent`. Failures don't block closing.
@@ -220,6 +228,8 @@ Station data in this demo is **simulated** (7 stations with mixed statuses, coor
 - Protect `/api/db`, `/api/otp/send`, `/api/notify` and `/api/auth/maintenance` with real sessions/ownership; wire auth to the `User` model
 - Server-side auth + shared/durable OTP store (today auth/OTP lives in browser `localStorage`; a devtools user can edit their own role — the admin gate protects the signup flow, not the localStorage role)
 - HTTPS email provider option when SMTP egress is blocked
+- Marker clustering / virtualization if the 1,526-pin India map feels heavy on low-end phones
+- Follow-up: verify every district's hotel anchor is inside its district (a few remote districts fall back to the nearest mapped hotel)
 - `PermissionStatus.onchange` listener alongside the 5 s poll
 - Standalone TypeScript source for the GPS helper (currently JSDoc-typed JS)
 

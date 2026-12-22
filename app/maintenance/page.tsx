@@ -35,6 +35,8 @@ export default function MaintenancePage() {
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [stationQuery, setStationQuery] = useState("");
+  const [stationLimit, setStationLimit] = useState(12);
 
   const openCount = tickets.filter((t) => t.status === "Open").length;
   const progressCount = tickets.filter((t) => t.status === "In Progress").length;
@@ -44,6 +46,18 @@ export default function MaintenancePage() {
     .filter((t) => t.status === "Resolved" && typeof t.closedAt === "string" && t.closedAt)
     .slice()
     .sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? ""));
+
+  const filteredMaintStations = stations.filter((s) => {
+    const q = stationQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.id.toLowerCase().includes(q) ||
+      s.district.toLowerCase().includes(q) ||
+      s.state.toLowerCase().includes(q)
+    );
+  });
+  const visibleMaintStations = filteredMaintStations.slice(0, stationLimit);
 
   const visibleTickets =
     ticketFilter === "All" ? tickets : tickets.filter((t) => t.status === ticketFilter);
@@ -548,7 +562,7 @@ export default function MaintenancePage() {
               Station state control
             </span>
             <h2 className="text-lg font-semibold text-white mt-0.5">
-              Manage charger states ({stations.length})
+              Manage charger states ({filteredMaintStations.length})
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               Only maintenance can change these. Setting a station to Faulty or Offline creates
@@ -556,8 +570,25 @@ export default function MaintenancePage() {
             </p>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id="station-search"
+              type="text"
+              value={stationQuery}
+              onChange={(e) => {
+                setStationQuery(e.target.value);
+                setStationLimit(12);
+              }}
+              placeholder="Search station, district, state or ID…"
+              className="w-full sm:w-80 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+            <span className="text-[11px] font-mono text-slate-500">
+              Showing {visibleMaintStations.length} of {filteredMaintStations.length}
+            </span>
+          </div>
+
           <div className="space-y-3">
-            {stations.map((st) => (
+            {visibleMaintStations.map((st) => (
               <div
                 key={st.id}
                 className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col gap-3"
@@ -613,6 +644,17 @@ export default function MaintenancePage() {
                 </div>
               </div>
             ))}
+            {filteredMaintStations.length > stationLimit && (
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => setStationLimit((n) => n + 12)}
+                  className="px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-xs text-slate-200 font-medium"
+                >
+                  Show more stations ({filteredMaintStations.length - stationLimit} remaining)
+                </button>
+              </div>
+            )}
           </div>
         </section>
 

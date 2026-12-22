@@ -135,8 +135,8 @@ const wrongRoleBlocked =
   /customer portal/i.test(customerPortalText);
 const customerPortalDataHidden =
   (await page.locator(".leaflet-container").count()) === 0 &&
-  !/Central Metro Hub/.test(customerPortalText) &&
-  !/STN-101/.test(customerPortalText) &&
+  !/Central Delhi City EV Hub/.test(customerPortalText) &&
+  !/STN-IN-/.test(customerPortalText) &&
   !/My Raised Tickets/.test(customerPortalText);
 await page.screenshot({
   path: path.join(outDir, "customer-portal-wrong-role.png"),
