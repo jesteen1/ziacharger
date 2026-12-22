@@ -1,15 +1,17 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
+import AuthNav from "@/app/components/AuthNav";
 import {
   clearWatch,
+  getCurrentPosition,
   getGpsPermissionState,
   isGeolocationSupported,
   startGpsTracking,
   type GpsPermissionState,
-} from "@/api/gpstracker";
+} from "@/app/api/gpstracker";
 import type {
   Circle as LeafletCircle,
   LayerGroup,
@@ -18,11 +20,15 @@ import type {
 } from "leaflet";
 import {
   BROKEN_REPORT_THRESHOLD,
+  REPORT_RADIUS_M,
   reportStation,
+  ticketRaiserLabel,
   useEvStore,
   type Connector,
   type Station,
-} from "@/lib/evStore";
+} from "@/app/api/evStore";
+import { useAuth } from "@/app/api/authStore";
+import { isInIndia } from "@/app/api/indiaGeo";
 
 interface GeoStation extends Station {
   distanceKm: number;
@@ -38,19 +44,13 @@ type LeafletModule = typeof import("leaflet");
 
 const CONNECTORS: Connector[] = ["CCS2", "Type 2", "CHAdeMO", "Tesla Supercharger"];
 
-const DISTRICTS = [
-  "All Districts",
-  "Central Business District",
-  "North District",
-  "South District",
-  "West Industrial Zone",
-  "East Coastal Corridor",
-];
-
-// Default simulated position (Singapore) used before the user allows GPS.
-const DEFAULT_LAT = 1.295;
-const DEFAULT_LNG = 103.845;
+// Default simulated position (New Delhi, India) used before the user allows GPS.
+const DEFAULT_LAT = 28.6139;
+const DEFAULT_LNG = 77.209;
 const DEFAULT_ACCURACY_M = 80;
+
+/** How many station cards are rendered at once (1526 stations total). */
+const PAGE_SIZE = 24;
 
 const STATUS_COLORS: Record<Station["status"], string> = {
   Available: "#10b981",
@@ -91,21 +91,61 @@ function detectConnectorFromText(text: string): Connector | null {
   return null;
 }
 
-function detectDistrictFromText(text: string): string | null {
+function detectDistrictFromText(text: string, names: string[]): string | null {
   const t = text.toLowerCase();
-  if (t.includes("central")) return "Central Business District";
-  if (t.includes("north")) return "North District";
-  if (t.includes("south")) return "South District";
-  if (t.includes("west") || t.includes("industrial")) return "West Industrial Zone";
-  if (t.includes("east") || t.includes("coastal") || t.includes("marina")) {
-    return "East Coastal Corridor";
+  let best: string | null = null;
+  for (const name of names) {
+    const lower = name.toLowerCase();
+    if (lower.length >= 4 && t.includes(lower) && (!best || name.length > best.length)) {
+      best = name;
+    }
   }
-  return null;
+  return best;
 }
 
 export default function EvChargingControlPage() {
   const { stations, tickets } = useEvStore();
+  const { user, ready } = useAuth();
+  const canUseApp = ready && user?.role === "user";
+  const myTickets = user
+    ? tickets.filter(
+        (t) => t.raiserType === "customer" && t.raiserEmail === user.email.toLowerCase()
+      )
+    : [];
+
+  // India districts present in the dataset, grouped by state/UT for the filter.
+  const districtOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: Array<{ key: string; district: string; state: string }> = [];
+    for (const station of stations) {
+      const key = `${station.state}::${station.district}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({ key, district: station.district, state: station.state });
+    }
+    options.sort(
+      (a, b) => a.state.localeCompare(b.state) || a.district.localeCompare(b.district)
+    );
+    return options;
+  }, [stations]);
+
+  const groupedDistricts = useMemo(() => {
+    const groups = new Map<string, Array<{ key: string; district: string; state: string }>>();
+    for (const option of districtOptions) {
+      const list = groups.get(option.state) ?? [];
+      list.push(option);
+      groups.set(option.state, list);
+    }
+    return Array.from(groups.entries());
+  }, [districtOptions]);
+
+  const knownDistrictNames = useMemo(
+    () => Array.from(new Set(districtOptions.map((o) => o.district))),
+    [districtOptions]
+  );
   const [selectedDistrict, setSelectedDistrict] = useState<string>("All Districts");
+  const [listLimit, setListLimit] = useState<number>(PAGE_SIZE);
+  const [outOfIndia, setOutOfIndia] = useState<boolean>(false);
   const [selectedConnector, setSelectedConnector] = useState<Connector>("CCS2");
 
   // GPS state — starts with a simulated position until the browser grants access.
@@ -158,6 +198,23 @@ export default function EvChargingControlPage() {
         setGpsStatus("Location permission blocked — using simulated position");
       } else if (permission === "granted") {
         setGpsStatus("Location permission granted — click Enable Live GPS");
+        // Permission already granted: take one silent fix so users outside
+        // India are told immediately that the service is unavailable there.
+        try {
+          const pos = await getCurrentPosition({
+            enableHighAccuracy: false,
+            timeout: 8000,
+            maximumAge: 60000,
+          });
+          if (!active) return;
+          setDriverLat(pos.lat);
+          setDriverLng(pos.lng);
+          setAccuracy(pos.accuracy || 0);
+          setUsingRealGps(true);
+          setOutOfIndia(!isInIndia(pos.lat, pos.lng));
+        } catch {
+          // Keep the simulated India position when no fix is available.
+        }
       } else {
         setGpsStatus("GPS ready — click Enable Live GPS to allow location access");
       }
@@ -190,7 +247,7 @@ export default function EvChargingControlPage() {
 
       const map = L.map(container, {
         center: [DEFAULT_LAT, DEFAULT_LNG],
-        zoom: 12,
+        zoom: 5,
         zoomControl: false,
         attributionControl: true,
       });
@@ -226,7 +283,7 @@ export default function EvChargingControlPage() {
       accuracyCircleRef.current = null;
       setMapReady(false);
     };
-  }, []);
+  }, [canUseApp]);
 
   // Driver position marker + accuracy circle on the map.
   useEffect(() => {
@@ -268,7 +325,9 @@ export default function EvChargingControlPage() {
     .sort((a, b) => a.distanceKm - b.distanceKm);
 
   const filteredStations = stationsWithDistance.filter(
-    (s) => selectedDistrict === "All Districts" || s.district === selectedDistrict
+    (s) =>
+      selectedDistrict === "All Districts" ||
+      `${s.state}::${s.district}` === selectedDistrict
   );
 
   // Re-draw station pins whenever the visible list or a status changes.
@@ -301,7 +360,7 @@ export default function EvChargingControlPage() {
             <div class="ev-popup-meta">
               📍 ${st.address}, ${st.district}<br/>
               🔌 ${st.connector} · ${st.powerKw} kW<br/>
-              💰 $${st.pricePerKwh}/kWh · 📏 ${st.distanceKm} km away
+              💰 ₹${st.pricePerKwh}/kWh · 📏 ${st.distanceKm} km away
             </div>
           </div>`
         )
@@ -344,6 +403,7 @@ export default function EvChargingControlPage() {
           setDriverLng(pos.lng);
           setAccuracy(pos.accuracy || 0);
           setUsingRealGps(true);
+          setOutOfIndia(!isInIndia(pos.lat, pos.lng));
           setGpsStatus(`GPS active · ±${Math.round(pos.accuracy || 0)} m accuracy`);
         },
         (err) => {
@@ -378,26 +438,74 @@ export default function EvChargingControlPage() {
     }
   }
 
-  // Driver feedback — anyone can report; status changes are maintenance-only.
-  function handleDriverReport(stationId: string, worked: boolean) {
+  // Driver feedback — logged-in users only. Broken reports need a live GPS fix
+  // within REPORT_RADIUS_M (50 m) of the charger to count toward the ticket threshold.
+  async function handleDriverReport(stationId: string, worked: boolean) {
     const before = stations.find((s) => s.id === stationId);
     if (!before) return;
+    if (!user) {
+      setBannerMessage("Please log in to report a charger.");
+      return;
+    }
 
-    reportStation(stationId, worked);
+    let position: { lat: number; lng: number; accuracy: number } | null = null;
+    if (!worked) {
+      try {
+        if (!isGeolocationSupported()) {
+          throw new Error("Geolocation is not supported by this browser.");
+        }
+        const pos = await getCurrentPosition({
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0,
+        });
+        position = { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy };
+      } catch (err) {
+        setBannerMessage(
+          `Location is needed to report a broken charger. Allow location access and try again.${
+            err instanceof Error ? ` (${err.message})` : ""
+          }`
+        );
+        return;
+      }
+    }
+
+    const result = reportStation(
+      stationId,
+      worked,
+      { name: user.name, email: user.email },
+      position
+    );
+
+    if (!result.recorded) {
+      if (result.reason === "not_near") {
+        setBannerMessage(
+          `Please raise the ticket near the charging station — you're about ${Math.round(result.distanceMeters ?? 0)} m away from '${before.name}'. Reports count only within ${REPORT_RADIUS_M} m of the charger.`
+        );
+      } else if (result.reason === "daily_limit") {
+        setBannerMessage(
+          `You already reported '${before.name}' today. You can report this station again tomorrow.`
+        );
+      } else if (result.reason === "location_required") {
+        setBannerMessage(
+          "Location is needed to report a broken charger. Allow location access and try again."
+        );
+      } else if (result.reason === "login_required") {
+        setBannerMessage("Please log in to report a charger.");
+      } else {
+        setBannerMessage("The report could not be recorded. Please try again.");
+      }
+      return;
+    }
 
     const nextFaulty = before.reportsCount.faulty + (worked ? 0 : 1);
-    const crossesThreshold =
-      !worked &&
-      nextFaulty === BROKEN_REPORT_THRESHOLD &&
-      (before.status === "Available" || before.status === "Charging");
-
-    if (crossesThreshold) {
+    if (result.ticketCreated) {
       setBannerMessage(
-        `'${before.name}' reached ${BROKEN_REPORT_THRESHOLD} broken reports → marked Faulty and a repair ticket was opened.`
+        `Ticket raised for '${before.name}' — thank you for reporting it! You can find another working charger nearby, or we will fix this one within 3 hours.`
       );
     } else if (!worked) {
       setBannerMessage(
-        `Driver report recorded for '${before.name}' (${before.district}): Not Working 🔴 — ${Math.min(nextFaulty, BROKEN_REPORT_THRESHOLD)}/${BROKEN_REPORT_THRESHOLD} broken reports.`
+        `Driver report recorded for '${before.name}' (${before.district}): Not Working 🔴 — ${Math.min(nextFaulty, BROKEN_REPORT_THRESHOLD)}/${BROKEN_REPORT_THRESHOLD} broken reports (within ${REPORT_RADIUS_M} m of the charger).`
       );
     } else {
       setBannerMessage(
@@ -415,7 +523,11 @@ export default function EvChargingControlPage() {
     setChatMessages((prev) => [...prev, { role: "user", content: userText }]);
 
     const connector = detectConnectorFromText(userText) ?? selectedConnector;
-    const district = detectDistrictFromText(userText) ?? selectedDistrict;
+    const selectedOption = districtOptions.find((o) => o.key === selectedDistrict);
+    const district =
+      detectDistrictFromText(userText, knownDistrictNames) ??
+      selectedOption?.district ??
+      "All Districts";
     const inDistrict = (s: GeoStation) =>
       district === "All Districts" || s.district === district;
 
@@ -460,7 +572,7 @@ export default function EvChargingControlPage() {
           ...prev,
           {
             role: "assistant",
-            content: `🚗 [${usingRealGps ? "GPS Tracked" : "Position Approx."}] Nearest working & available station in ${best.district} matching ${connector}:\n\n📍 ${best.name} (${best.address})\n📏 Distance: ${best.distanceKm} km from your location\n⚡ Power: ${best.powerKw} kW | 💰 Price: $${best.pricePerKwh}/kWh\n🟢 Status: Verified Working & Free\n\nNavigation route dispatched! Drive safely.`,
+            content: `🚗 [${usingRealGps ? "GPS Tracked" : "Position Approx."}] Nearest working & available station in ${best.district} matching ${connector}:\n\n📍 ${best.name} (${best.address})\n📏 Distance: ${best.distanceKm} km from your location\n⚡ Power: ${best.powerKw} kW | 💰 Price: ₹${best.pricePerKwh}/kWh\n🟢 Status: Verified Working & Free\n\nNavigation route dispatched! Drive safely.`,
             recommendedStationId: best.id,
           },
         ]);
@@ -507,6 +619,149 @@ export default function EvChargingControlPage() {
       ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
       : "bg-amber-500/10 border-amber-500/30 text-amber-300";
 
+  if (!ready) {
+    return (
+      <div
+        className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center text-xs text-slate-400"
+        aria-busy="true"
+      >
+        Loading ziacharger…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+        <header className="border-b border-slate-800 bg-slate-950/95 sticky top-0 z-30">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-600/30">
+                ⚡
+              </div>
+              <span className="font-semibold text-white tracking-tight">
+                EV Station Map &amp; GPS Tracker
+              </span>
+            </Link>
+            <AuthNav />
+          </div>
+        </header>
+        <main className="flex-1 flex items-center justify-center px-4 py-16">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-800 p-7 text-center space-y-4 shadow-2xl">
+            <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-600 flex items-center justify-center text-xl shadow-lg shadow-emerald-600/30">
+              🔒
+            </div>
+            <h1 className="text-xl font-bold text-white">Log in to use the charger map</h1>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Login is required for the live map, charger reports and your repair ticket
+              updates. Create an account in a few seconds.
+            </p>
+            <div className="flex flex-col gap-2">
+              <Link
+                href="/login"
+                className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm"
+              >
+                Log in
+              </Link>
+              <Link
+                href="/signup"
+                className="py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-slate-200 font-medium text-sm"
+              >
+                Create account
+              </Link>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (user.role === "maintenance") {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+        <header className="border-b border-slate-800 bg-slate-950/95 sticky top-0 z-30">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-600/30">
+                ⚡
+              </div>
+              <span className="font-semibold text-white tracking-tight">
+                EV Station Map &amp; GPS Tracker
+              </span>
+            </Link>
+            <AuthNav />
+          </div>
+        </header>
+        <main className="flex-1 flex items-center justify-center px-4 py-16">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-rose-500/30 p-7 text-center space-y-4 shadow-2xl">
+            <div className="mx-auto h-12 w-12 rounded-2xl bg-rose-600/90 flex items-center justify-center text-xl">
+              ⛔
+            </div>
+            <h1 className="text-xl font-bold text-white">Wrong role — maintenance account</h1>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              This is the customer portal. Maintenance accounts cannot view the charger map,
+              station data or customer tickets here. Please use the Maintenance Console.
+            </p>
+            <div className="flex flex-col gap-2">
+              <Link
+                href="/maintenance"
+                className="py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-sm"
+              >
+                Open Maintenance Console →
+              </Link>
+              <Link
+                href="/"
+                className="py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-600 text-slate-200 font-medium text-sm"
+              >
+                Back to home
+              </Link>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (outOfIndia) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+        <header className="border-b border-slate-800 bg-slate-950/95 sticky top-0 z-30">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-white shadow-lg shadow-emerald-600/30">
+                ⚡
+              </div>
+              <span className="font-semibold text-white tracking-tight">
+                EV Station Map &amp; GPS Tracker
+              </span>
+            </Link>
+            <AuthNav />
+          </div>
+        </header>
+        <main className="flex-1 flex items-center justify-center px-4 py-16">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-rose-500/30 p-7 text-center space-y-4 shadow-2xl">
+            <div className="mx-auto h-12 w-12 rounded-2xl bg-rose-600/90 flex items-center justify-center text-xl">
+              📍
+            </div>
+            <h1 className="text-xl font-bold text-white">
+              Sorry, our service is not available outside India.
+            </h1>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              ziacharger currently lists EV chargers in India only. Your GPS location appears
+              to be outside India, so station data is hidden.
+            </p>
+            <Link
+              href="/"
+              className="block py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-600 text-slate-200 font-medium text-sm"
+            >
+              Back to home
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Header */}
@@ -526,7 +781,8 @@ export default function EvChargingControlPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2 sm:gap-3 text-xs">
+            <AuthNav />
             <span
               className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono ${permissionClass}`}
             >
@@ -681,19 +937,30 @@ export default function EvChargingControlPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={selectedDistrict}
-                  onChange={(e) => setSelectedDistrict(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedDistrict(e.target.value);
+                    setListLimit(PAGE_SIZE);
+                  }}
                   className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
                 >
-                  {DISTRICTS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
+                  <option value="All Districts">All Districts</option>
+                  {groupedDistricts.map(([state, list]) => (
+                    <optgroup key={state} label={state}>
+                      {list.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.district}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
 
                 <select
                   value={selectedConnector}
-                  onChange={(e) => setSelectedConnector(e.target.value as Connector)}
+                  onChange={(e) => {
+                    setSelectedConnector(e.target.value as Connector);
+                    setListLimit(PAGE_SIZE);
+                  }}
                   className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
                 >
                   {CONNECTORS.map((c) => (
@@ -706,7 +973,7 @@ export default function EvChargingControlPage() {
             </div>
 
             <div className="space-y-4">
-              {filteredStations.map((st) => {
+              {filteredStations.slice(0, listLimit).map((st) => {
                 const isMatchingConnector = st.connector === selectedConnector;
                 return (
                   <div
@@ -780,7 +1047,7 @@ export default function EvChargingControlPage() {
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">PRICE</span>
-                        <span className="text-emerald-300 font-semibold">${st.pricePerKwh}/kWh</span>
+                        <span className="text-emerald-300 font-semibold">₹{st.pricePerKwh}/kWh</span>
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">REPORTS</span>
@@ -817,6 +1084,17 @@ export default function EvChargingControlPage() {
                   </div>
                 );
               })}
+              {filteredStations.length > listLimit && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setListLimit((n) => n + PAGE_SIZE)}
+                    className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-xs text-slate-200 font-medium"
+                  >
+                    Show more stations ({filteredStations.length - listLimit} remaining)
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -901,10 +1179,10 @@ export default function EvChargingControlPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-xs font-mono uppercase text-amber-400">
-                    ZOHO DESK &amp; CLIQ
+                    YOUR REPORTS
                   </span>
                   <h3 className="text-base font-semibold text-white mt-0.5">
-                    Repair Tickets ({tickets.length})
+                    My Raised Tickets ({myTickets.length})
                   </h3>
                 </div>
                 <span className="text-xs font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
@@ -912,45 +1190,64 @@ export default function EvChargingControlPage() {
                 </span>
               </div>
 
-              {tickets.length === 0 ? (
-                <p className="text-xs text-slate-500">No repair tickets yet.</p>
+              {myTickets.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  You haven&apos;t raised any tickets yet. Report a broken charger from within{" "}
+                  {REPORT_RADIUS_M} m to open one.
+                </p>
               ) : (
                 <div className="space-y-3 max-h-[280px] overflow-y-auto pr-1">
-                  {tickets.map((t) => (
-                    <div
-                      key={t.id}
-                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-white">{t.stationName}</span>
-                        <span
-                          className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                            t.status === "Open"
-                              ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
-                              : t.status === "In Progress"
-                              ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                              : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                          }`}
-                        >
-                          {t.status}
-                        </span>
+                  {myTickets.map((t) => {
+                    const closedLabel = t.closedAt
+                      ? new Date(t.closedAt).toLocaleString()
+                      : "";
+                    return (
+                      <div
+                        key={t.id}
+                        title={ticketRaiserLabel(t)}
+                        className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-white">{t.stationName}</span>
+                          <span
+                            className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                              t.status === "Open"
+                                ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+                                : t.status === "In Progress"
+                                ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                                : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                            }`}
+                          >
+                            {t.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400">{t.issue}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {ticketRaiserLabel(t)}
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-1 border-t border-slate-900">
+                          <span>
+                            ID: {t.id} • {t.source}
+                          </span>
+                          <span>{t.status === "Resolved" && closedLabel ? closedLabel : t.time}</span>
+                        </div>
+                        {t.status === "Resolved" && (
+                          <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2 text-[10px] text-emerald-200 leading-relaxed">
+                            🙌 Thank you! Your report helped us fix this charger — the ticket is
+                            closed.
+                          </div>
+                        )}
                       </div>
-                      <div className="text-[11px] text-slate-400">{t.issue}</div>
-                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-1 border-t border-slate-900">
-                        <span>
-                          ID: {t.id} • {t.source}
-                        </span>
-                        <span>{t.time}</span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
               <p className="text-[10px] text-slate-500 leading-relaxed">
-                Tickets are opened automatically when a station is marked Faulty/Offline or reaches{" "}
-                {BROKEN_REPORT_THRESHOLD} broken driver reports. Only the maintenance team can
-                update ticket or station states.
+                Only tickets you raised are shown here. Broken reports count toward a ticket
+                when sent from within {REPORT_RADIUS_M} m of the charger (
+                {BROKEN_REPORT_THRESHOLD} reports open a repair ticket). Only the maintenance
+                team can update ticket or station states.
               </p>
             </div>
           </div>
