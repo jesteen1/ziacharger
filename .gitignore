@@ -13,6 +13,9 @@
 *.pem
 .vercel
 
+# local test/demo scripts
+/scripts/
+
 # debug
 npm-debug.log*
 yarn-debug.log*
