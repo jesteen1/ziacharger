@@ -19,6 +19,8 @@ interface StoredUser extends AuthUser {
   otpHash?: string;
   otpExpiresAt?: number;
   otpAttempts?: number;
+  /** Deadline by which an unverified signup must be verified (signup + 2 h). */
+  verificationExpiresAt?: number;
   /** Legacy field from the earlier SHA-256 demo scheme; only used to migrate on login, then removed. */
   passwordSalt?: string;
 }
@@ -27,7 +29,10 @@ const USERS_KEY = "ziacharger-users-v1";
 const SESSION_KEY = "ziacharger-session-v1";
 const BCRYPT_ROUNDS = 10;
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const PENDING_VERIFY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const OTP_MAX_ATTEMPTS = 5;
+const COMMON_NOT_REGISTERED_MESSAGE =
+  "This email is not registered in our network. Please sign up first.";
 
 const listeners = new Set<() => void>();
 
@@ -159,6 +164,60 @@ async function deliverOtpEmail(email: string, name: string, otp: string): Promis
   }
 }
 
+const BLOCKED_EMAIL_DOMAINS = new Set([
+  "example.com", "example.org", "example.net", "example.edu", "test.com",
+  "mailinator.com", "yopmail.com", "tempmail.com", "temp-mail.org", "tempmail.net",
+  "10minutemail.com", "guerrillamail.com", "guerrillamail.net", "guerrillamail.org",
+  "guerrillamail.biz", "guerrillamail.de", "guerrillamail.info", "guerrillamailblock.com",
+  "sharklasers.com", "grr.la", "throwawaymail.com", "throwaway.email", "dispostable.com",
+  "getnada.com", "nada.email", "fakeinbox.com", "maildrop.cc", "mintemail.com",
+  "mohmal.com", "tempr.email", "discard.email", "mailnesia.com", "spamgourmet.com",
+  "mailcatch.com", "mytemp.email", "tempinbox.com", "burnermail.io", "trashmail.com",
+  "mail-temp.com", "tempmailo.com", "emailondeck.com", "tempmails.org", "1secmail.com",
+  "1secmail.net", "1secmail.org", "mailpoof.com", "luxusmail.org", "mail.tm",
+  "dropmail.me", "fakermail.com", "generator.email", "mail7.io", "spam4.me",
+  "temp-mail.com", "emailfake.com", "mailsac.com", "tempmailaddress.com",
+]);
+const BLOCKED_EMAIL_TLDS = [
+  ".local", ".test", ".invalid", ".example", ".internal", ".localhost", ".lan", ".home.arpa",
+];
+
+function isBlockedEmailDomain(email: string): boolean {
+  const at = email.lastIndexOf("@");
+  const domain = (at >= 0 ? email.slice(at + 1) : "").trim().toLowerCase();
+  if (!domain) return true;
+  if (BLOCKED_EMAIL_TLDS.some((tld) => domain === tld.slice(1) || domain.endsWith(tld))) {
+    return true;
+  }
+  for (const blocked of BLOCKED_EMAIL_DOMAINS) {
+    if (domain === blocked || domain.endsWith(`.${blocked}`)) return true;
+  }
+  return false;
+}
+
+function pendingExpiryAt(record: StoredUser): number {
+  if (typeof record.verificationExpiresAt === "number") return record.verificationExpiresAt;
+  const created = Date.parse(record.createdAt);
+  return Number.isFinite(created) ? created + PENDING_VERIFY_TTL_MS : 0;
+}
+
+/** Remove unverified signups whose 2-hour window has passed. */
+function pruneExpiredPending(
+  users: StoredUser[],
+  now = Date.now()
+): { kept: StoredUser[]; expiredEmails: Set<string> } {
+  const kept: StoredUser[] = [];
+  const expiredEmails = new Set<string>();
+  for (const user of users) {
+    if (user.emailVerified === false && pendingExpiryAt(user) <= now) {
+      expiredEmails.add(user.email);
+    } else {
+      kept.push(user);
+    }
+  }
+  return { kept, expiredEmails };
+}
+
 export interface SignUpInput {
   name: string;
   email: string;
@@ -197,11 +256,18 @@ export async function signUp({ name, email, password, role }: SignUpInput): Prom
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error("Please enter a valid email address.");
   }
+  if (isBlockedEmailDomain(cleanEmail)) {
+    throw new Error(
+      "Please use a real email address — fake, test or temporary email IDs are not allowed."
+    );
+  }
   if (password.length < 8) {
     throw new Error("Password must be at least 8 characters long.");
   }
 
-  const users = readUsers();
+  const rawUsers = readUsers();
+  const { kept: users, expiredEmails } = pruneExpiredPending(rawUsers);
+  if (expiredEmails.size > 0) writeUsers(users);
   const existing = users.find((u) => u.email === cleanEmail);
   if (existing) {
     if (existing.emailVerified === false) {
@@ -222,6 +288,7 @@ export async function signUp({ name, email, password, role }: SignUpInput): Prom
     role: normalizeRole(role),
     emailVerified: false,
     createdAt: new Date().toISOString(),
+    verificationExpiresAt: Date.now() + PENDING_VERIFY_TTL_MS,
     passwordHash,
     otpHash: challenge.otpHash,
     otpExpiresAt: challenge.expiresAt,
@@ -247,10 +314,15 @@ export async function signUp({ name, email, password, role }: SignUpInput): Prom
 export async function verifyOtp(email: string, code: string): Promise<AuthUser> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanCode = code.replace(/\D/g, "");
-  const users = readUsers();
+  const rawUsers = readUsers();
+  const { kept: users, expiredEmails } = pruneExpiredPending(rawUsers);
+  if (expiredEmails.size > 0) writeUsers(users);
   const index = users.findIndex((u) => u.email === cleanEmail);
 
-  if (index < 0) throw new Error("No pending account found for this email.");
+  if (index < 0) {
+    if (expiredEmails.has(cleanEmail)) throw new Error(COMMON_NOT_REGISTERED_MESSAGE);
+    throw new Error("No pending account found for this email.");
+  }
   const record = users[index];
 
   if (record.emailVerified !== false) {
@@ -263,7 +335,15 @@ export async function verifyOtp(email: string, code: string): Promise<AuthUser> 
     throw new Error("No verification code is active. Request a new OTP.");
   }
   if (Date.now() > record.otpExpiresAt) {
-    throw new Error("This code has expired. Request a new OTP.");
+    // OTP is deleted after 10 minutes — user must request a fresh code.
+    users[index] = {
+      ...record,
+      otpHash: undefined,
+      otpExpiresAt: undefined,
+      otpAttempts: 0,
+    };
+    writeUsers(users);
+    throw new Error("This OTP expired after 10 minutes. Tap Resend code to get a new OTP.");
   }
   if ((record.otpAttempts ?? 0) >= OTP_MAX_ATTEMPTS) {
     throw new Error("Too many incorrect attempts. Request a new OTP.");
@@ -279,6 +359,7 @@ export async function verifyOtp(email: string, code: string): Promise<AuthUser> 
   const verified: StoredUser = {
     ...record,
     emailVerified: true,
+    verificationExpiresAt: undefined,
     otpHash: undefined,
     otpExpiresAt: undefined,
     otpAttempts: undefined,
@@ -294,10 +375,15 @@ export async function verifyOtp(email: string, code: string): Promise<AuthUser> 
 /** Generate a fresh OTP for an unverified account (replaces any old code). */
 export async function resendOtp(email: string): Promise<OtpChallenge> {
   const cleanEmail = email.trim().toLowerCase();
-  const users = readUsers();
+  const rawUsers = readUsers();
+  const { kept: users, expiredEmails } = pruneExpiredPending(rawUsers);
+  if (expiredEmails.size > 0) writeUsers(users);
   const index = users.findIndex((u) => u.email === cleanEmail);
 
-  if (index < 0) throw new Error("No account found for this email.");
+  if (index < 0) {
+    if (expiredEmails.has(cleanEmail)) throw new Error(COMMON_NOT_REGISTERED_MESSAGE);
+    throw new Error(COMMON_NOT_REGISTERED_MESSAGE);
+  }
   const record = users[index];
   if (record.emailVerified !== false) {
     throw new Error("This email is already verified. You can log in.");
@@ -319,11 +405,13 @@ export async function resendOtp(email: string): Promise<OtpChallenge> {
 /** Verify email + password against the localStorage account and start a session. */
 export async function logIn({ email, password }: LogInInput): Promise<AuthUser> {
   const cleanEmail = email.trim().toLowerCase();
-  const users = readUsers();
+  const rawUsers = readUsers();
+  const { kept: users, expiredEmails } = pruneExpiredPending(rawUsers);
+  if (expiredEmails.size > 0) writeUsers(users);
   const record = users.find((u) => u.email === cleanEmail);
 
   if (!record) {
-    throw new Error("No account found for this email. Create an account first.");
+    throw new Error(COMMON_NOT_REGISTERED_MESSAGE);
   }
 
   let valid = false;
@@ -344,7 +432,7 @@ export async function logIn({ email, password }: LogInInput): Promise<AuthUser> 
 
   if (record.emailVerified === false) {
     throw new Error(
-      "Email not verified. Enter the OTP code sent to your email to verify your account."
+      "Email not verified. A fresh OTP has been sent to your email — you cannot enter ziacharger or see map data until you verify it."
     );
   }
 

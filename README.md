@@ -88,7 +88,11 @@ Flow diagrams:
 ## Authentication (`/signup`, `/login`, `/maintenance/signup`)
 
 - **Signup** (`/signup`) creates the account in an unverified state → **6-digit OTP** step → account goes live only after OTP verification. Every normal signup gets role `user`.
-- **OTP rules**: stored as a bcrypt hash, **10-minute expiry**, max **5** wrong attempts, **Resend code** generates a fresh OTP (new expiry/attempts). The plain OTP is never returned to the UI or shown on screen.
+- **OTP rules**: stored as a bcrypt hash, **10-minute expiry**, max **5** wrong attempts, **Resend code** generates a fresh OTP (new expiry/attempts). The OTP hash is **deleted after 10 minutes** — user must tap Resend. The plain OTP is never returned to the UI or shown on screen.
+- **Real-email check**: fake/test/disposable domains (`.test`, `.local`, `.example`, `example.com`, `mailinator`, `yopmail`, `tempmail`, `guerrillamail`, `10minutemail` etc.) are rejected with “Please use a real email address — fake, test or temporary email IDs are not allowed.”
+- **Pending signup expiry (2 hours)**: signup creates a pending user with `verificationExpiresAt = signup + 2h`. If not OTP-verified in 2 hours the pending record is auto-deleted; login/resend shows one common message: **“This email is not registered in our network. Please sign up first.”** (never-signed-up emails get the same message). No OTP is sent after expiry; the email can sign up again with a new 2-hour window.
+- **Unverified login inside 2h**: correct password → fresh OTP auto-sent (10-minute expiry) + OTP screen; no session, map/station/ticket data locked until verified. Applies to customer + maintenance accounts.
+- **OTP screen note**: “Verify to enter” — map, stations and ticket data stay locked until verified; unverified signups expire after 2 hours; each OTP valid for 10 minutes.
 - **Email-only OTP** — `signUp`/`resendOtp` call `POST /api/otp/send` (Nodemailer + Gmail SMTP). The form only says "Check your inbox" with a countdown. If sending fails (not configured / SMTP error) it shows "Email not sent — tap Resend code" and never reveals a code.
 - **Maintenance signup** (`/maintenance/signup`) — Step 1 asks for the maintenance access password, verified on the server by `POST /api/auth/maintenance` against env `MAINTENANCE_PASS` (timing-safe compare, rate-limited 5 attempts / 10 min / IP). Only after `{ok:true}` does Step 2 (name/email/password + email OTP) appear; the account is created with role `maintenance` and lands on `/maintenance`. Maintenance accounts cannot open the customer portal (`/ev-stations` shows a wrong-role error with no data). Wrong password → error, no account.
 - **Login** (`/login`): bcrypt password check; unverified emails switch to the OTP form (re-sends a fresh code); maintenance users are redirected to `/maintenance`, users to `/ev-stations`.
@@ -144,6 +148,7 @@ npm start -- -p 3010   # http://localhost:3010
 | `node scripts/test-otp-emailed-ui.mjs` | Mocked email-success UI check: "Check your inbox", no demo code, verify + redirect |
 | `node scripts/test-otp-email.mjs` | Real Gmail E2E (needs SMTP egress): signup sends email, waits for `/tmp/zia-otp-code.txt` with the code, verifies |
 | `node scripts/test-otp-mail-e2e.mjs` | Hybrid inbox test: app OTP captured, emailed via the Gmail connection, code extracted from the real inbox, then entered in the signup UI |
+| `node scripts/test-email-verification-rules.mjs` | E2E: fake domains blocked, 2h pending window, 10m OTP deleted → resend, verify keeps user, unverified login auto-OTP, expired/never-signed-up common message, re-signup |
 | `BASE_URL=... node scripts/demo-two-tabs.mjs` | Records the two-pane demo video (left: customer, right: maintenance; needs a MongoDB-backed server) → `screenshots/demo/ev-station-two-tabs.mp4` |
 
 ## Project structure

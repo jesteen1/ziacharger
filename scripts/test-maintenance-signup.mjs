@@ -38,7 +38,7 @@ await page.route("**/api/otp/send", async (route) => {
   });
 });
 
-const maintEmail = "maint.tester@ziacharger.test";
+const maintEmail = "maint.tester@ziacharger.app";
 const password = "MaintPass123!";
 
 // Logged-out gates
@@ -116,7 +116,7 @@ const consoleHeading = await page.getByRole("heading", { level: 1 }).innerText()
 const stored = await page.evaluate(() => {
   const users = JSON.parse(localStorage.getItem("ziacharger-users-v1") || "[]");
   const session = JSON.parse(localStorage.getItem("ziacharger-session-v1") || "null");
-  const u = users.find((x) => x.email === "maint.tester@ziacharger.test") || {};
+  const u = users.find((x) => x.email === "maint.tester@ziacharger.app") || {};
   return {
     role: u.role,
     emailVerified: u.emailVerified,
@@ -150,7 +150,7 @@ await page.evaluate(() => {
     JSON.stringify({
       id: "normal_1",
       name: "Normal User",
-      email: "normal@ziacharger.test",
+      email: "normal@ziacharger.app",
       role: "user",
       emailVerified: true,
       createdAt: new Date().toISOString(),

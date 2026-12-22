@@ -5,7 +5,7 @@ import fs from "node:fs";
 // Simulates a successful mail send (network SMTP is blocked in the sandbox) so the
 // "Check your inbox" UI branch and the verify step can be exercised end-to-end.
 const baseUrl = process.env.BASE_URL || "http://127.0.0.1:3010";
-const email = "jesteen.emailed@ziacharger.test";
+const email = "jesteen.emailed@ziacharger.app";
 const password = "Charge123!";
 const outDir = path.resolve(process.cwd(), "screenshots");
 

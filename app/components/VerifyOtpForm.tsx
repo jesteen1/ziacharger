@@ -142,6 +142,15 @@ export default function VerifyOtpForm({
         </div>
       )}
 
+      <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-[11px] text-slate-400 leading-relaxed">
+        <span className="font-semibold text-slate-200">Verify to enter:</span> you must verify
+        this email before using ziacharger — the map, stations and ticket data stay locked until
+        your email is verified. Unverified signups expire after{" "}
+        <strong className="text-slate-200">2 hours</strong>; each OTP is valid for{" "}
+        <strong className="text-slate-200">10 minutes</strong> — use{" "}
+        <strong className="text-slate-200">Resend code</strong> if it expires.
+      </div>
+
       {error && (
         <div
           role="alert"
