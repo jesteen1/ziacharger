@@ -289,8 +289,9 @@ export default function SignupPage() {
                 </p>
 
                 <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-[11px] text-slate-500 leading-relaxed">
-                  Demo authentication: accounts are stored only in this browser (localStorage).
-                  Do not use a real password.
+                  Accounts are stored in MongoDB (<code>users</code> collection) when the database
+                  is reachable; otherwise this browser&apos;s localStorage is used as a fallback.
+                  Email verification is required before entering the map.
                 </div>
               </div>
             )}

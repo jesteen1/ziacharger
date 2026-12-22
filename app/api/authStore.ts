@@ -246,7 +246,7 @@ export interface SignUpResult extends OtpChallenge {
  * state and return a 6-digit OTP challenge. The account is activated only by
  * verifyOtp(); no session is started here.
  */
-export async function signUp({ name, email, password, role }: SignUpInput): Promise<SignUpResult> {
+async function localSignUp({ name, email, password, role }: SignUpInput): Promise<SignUpResult> {
   const cleanName = name.trim();
   const cleanEmail = email.trim().toLowerCase();
 
@@ -311,7 +311,7 @@ export async function signUp({ name, email, password, role }: SignUpInput): Prom
  * Verify the 6-digit OTP for an unverified account.
  * On success: marks the email as verified, clears the OTP, starts the session.
  */
-export async function verifyOtp(email: string, code: string): Promise<AuthUser> {
+async function localVerifyOtp(email: string, code: string): Promise<AuthUser> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanCode = code.replace(/\D/g, "");
   const rawUsers = readUsers();
@@ -373,7 +373,7 @@ export async function verifyOtp(email: string, code: string): Promise<AuthUser> 
 }
 
 /** Generate a fresh OTP for an unverified account (replaces any old code). */
-export async function resendOtp(email: string): Promise<OtpChallenge> {
+async function localResendOtp(email: string): Promise<OtpChallenge> {
   const cleanEmail = email.trim().toLowerCase();
   const rawUsers = readUsers();
   const { kept: users, expiredEmails } = pruneExpiredPending(rawUsers);
@@ -403,7 +403,7 @@ export async function resendOtp(email: string): Promise<OtpChallenge> {
 }
 
 /** Verify email + password against the localStorage account and start a session. */
-export async function logIn({ email, password }: LogInInput): Promise<AuthUser> {
+async function localLogIn({ email, password }: LogInInput): Promise<AuthUser> {
   const cleanEmail = email.trim().toLowerCase();
   const rawUsers = readUsers();
   const { kept: users, expiredEmails } = pruneExpiredPending(rawUsers);
@@ -457,6 +457,110 @@ export async function logIn({ email, password }: LogInInput): Promise<AuthUser> 
 
   setSession(user);
   return user;
+}
+
+interface AuthApiResponse {
+  ok?: boolean;
+  backend?: string;
+  error?: string;
+  user?: AuthUser;
+  expiresAt?: number;
+  emailed?: boolean;
+}
+
+async function callAuthApi(
+  action: "signup" | "login" | "verify" | "resend",
+  payload: Record<string, unknown>
+): Promise<AuthApiResponse | null> {
+  try {
+    const res = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, ...payload }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    const data: unknown = await res.json();
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    return data as AuthApiResponse;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Create an account: MongoDB `users` collection when available, otherwise the
+ * previous browser-localStorage flow.
+ */
+export async function signUp(input: SignUpInput): Promise<SignUpResult> {
+  const api = await callAuthApi("signup", {
+    name: input.name,
+    email: input.email,
+    password: input.password,
+    role: input.role === "maintenance" ? "maintenance" : "user",
+  });
+  if (api?.backend === "mongodb") {
+    if (!api.ok) throw new Error(api.error || "Unable to create the account.");
+    if (!api.user || typeof api.expiresAt !== "number") {
+      throw new Error("Unable to create the account.");
+    }
+    return { user: api.user, expiresAt: api.expiresAt, emailed: api.emailed === true };
+  }
+  return localSignUp(input);
+}
+
+/** Verify the 6-digit OTP in MongoDB when available, else localStorage. */
+export async function verifyOtp(email: string, code: string): Promise<AuthUser> {
+  const api = await callAuthApi("verify", { email, code });
+  if (api?.backend === "mongodb") {
+    if (!api.ok || !api.user) {
+      throw new Error(api.error || "Unable to verify the code.");
+    }
+    setSession(api.user);
+    return api.user;
+  }
+  return localVerifyOtp(email, code);
+}
+
+/** Request a fresh OTP in MongoDB when available, else localStorage. */
+export async function resendOtp(email: string): Promise<OtpChallenge> {
+  const api = await callAuthApi("resend", { email });
+  if (api?.backend === "mongodb") {
+    if (api.ok && typeof api.expiresAt === "number") {
+      return { expiresAt: api.expiresAt, emailed: api.emailed === true };
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    if (/not registered in our network/i.test(api.error ?? "")) {
+      if (readUsers().some((u) => u.email === cleanEmail && u.emailVerified === false)) {
+        return localResendOtp(email);
+      }
+    }
+    throw new Error(api.error || "Unable to resend the code.");
+  }
+  return localResendOtp(email);
+}
+
+/**
+ * Log in against MongoDB users first; legacy browser-local accounts keep
+ * working when the server reports the email as not registered.
+ */
+export async function logIn(input: LogInInput): Promise<AuthUser> {
+  const api = await callAuthApi("login", { email: input.email, password: input.password });
+  if (api?.backend === "mongodb") {
+    if (api.ok && api.user) {
+      setSession(api.user);
+      return api.user;
+    }
+    const message = api.error || "Unable to log in. Please try again.";
+    if (/not registered in our network/i.test(message)) {
+      const cleanEmail = input.email.trim().toLowerCase();
+      if (readUsers().some((u) => u.email === cleanEmail)) {
+        return localLogIn(input);
+      }
+    }
+    throw new Error(message);
+  }
+  return localLogIn(input);
 }
 
 export function logOut() {

@@ -6,6 +6,7 @@ const userSchema = new Schema(
     email: { type: String, required: true, unique: true, index: true, lowercase: true, trim: true },
     role: { type: String, enum: ["user", "maintenance"], default: "user" },
     emailVerified: { type: Boolean, default: false },
+    verificationExpiresAt: { type: Number },
     passwordHash: { type: String, required: true, select: false },
     otpHash: { type: String, select: false },
     otpExpiresAt: { type: Number },

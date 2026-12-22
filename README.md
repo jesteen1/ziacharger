@@ -93,13 +93,13 @@ Flow diagrams:
 - **Pending signup expiry (2 hours)**: signup creates a pending user with `verificationExpiresAt = signup + 2h`. If not OTP-verified in 2 hours the pending record is auto-deleted; login/resend shows one common message: **“This email is not registered in our network. Please sign up first.”** (never-signed-up emails get the same message). No OTP is sent after expiry; the email can sign up again with a new 2-hour window.
 - **Unverified login inside 2h**: correct password → fresh OTP auto-sent (10-minute expiry) + OTP screen; no session, map/station/ticket data locked until verified. Applies to customer + maintenance accounts.
 - **OTP screen note**: “Verify to enter” — map, stations and ticket data stay locked until verified; unverified signups expire after 2 hours; each OTP valid for 10 minutes.
-- **Email-only OTP** — `signUp`/`resendOtp` call `POST /api/otp/send` (Nodemailer + Gmail SMTP). The form only says "Check your inbox" with a countdown. If sending fails (not configured / SMTP error) it shows "Email not sent — tap Resend code" and never reveals a code.
+- **Email-only OTP** — with MongoDB connected, `POST /api/auth` generates + hashes the OTP server-side and emails it through the shared Nodemailer helper; in localStorage fallback mode `signUp`/`resendOtp` use `POST /api/otp/send`. The form only says "Check your inbox" with a countdown. If sending fails (not configured / SMTP error) it shows "Email not sent — tap Resend code" and never reveals a code.
 - **Maintenance signup** (`/maintenance/signup`) — Step 1 asks for the maintenance access password, verified on the server by `POST /api/auth/maintenance` against env `MAINTENANCE_PASS` (timing-safe compare, rate-limited 5 attempts / 10 min / IP). Only after `{ok:true}` does Step 2 (name/email/password + email OTP) appear; the account is created with role `maintenance` and lands on `/maintenance`. Maintenance accounts cannot open the customer portal (`/ev-stations` shows a wrong-role error with no data). Wrong password → error, no account.
 - **Login** (`/login`): bcrypt password check; unverified emails switch to the OTP form (re-sends a fresh code); maintenance users are redirected to `/maintenance`, users to `/ev-stations`.
 - **Access control (demo, client-side)** — `/ev-stations` requires a logged-in **`user`** account. A `maintenance` account opening it gets a **"Wrong role — maintenance account"** screen with no map, station or ticket data and a link to `/maintenance`. `/maintenance` requires role `maintenance` (guests and normal users are blocked). API routes remain demo-level (no server session), see caveats.
 - **Passwords**: stored only as bcrypt hashes (`bcryptjs`, 10 rounds) — no salt field, no plaintext.
 - **Roles**: `user` (default) and `maintenance` (created only through the gated `/maintenance/signup` flow).
-- **Storage**: demo localStorage (`ziacharger-users-v1`, `ziacharger-session-v1`) — browser-only demo auth, not production security.
+- **Storage**: MongoDB `users` collection (`User` model: server-side bcrypt password/OTP hashes, `verificationExpiresAt`, OTP attempts) is primary via `app/api/auth/route.ts` + `app/api/authServer.ts`. The browser session stays in localStorage (`ziacharger-session-v1`); if MongoDB is unavailable the old browser localStorage account flow (`ziacharger-users-v1`) is used as fallback. The login page shows an **Auth state** badge (MongoDB backend / localStorage fallback).
 - Screenshots: `screenshots/auth-login.png`, `screenshots/auth-signup.png`, `screenshots/auth-verify-otp.png`, `screenshots/maintenance-gate.png`, `screenshots/maintenance-signup-step2.png`, `screenshots/ticket-lifecycle-my-raised.png`, `screenshots/ticket-lifecycle-closure-log.png`, `screenshots/customer-portal-wrong-role.png`.
 
 ## Tech stack
@@ -108,8 +108,8 @@ Flow diagrams:
 - **React 19** + **TypeScript 5.9** (strict)
 - **Tailwind CSS 4**
 - **Leaflet 1.9** + Esri World Street Map tiles
-- **bcryptjs** (password hashing in the demo auth store)
-- **Mongoose 9 / MongoDB (optional)** — models in `app/models/` + `app/api/db` route; automatic localStorage fallback
+- **bcryptjs** (password hashing — server auth + localStorage fallback)
+- **Mongoose 9 / MongoDB (optional)** — models in `app/models/` + `/api/db` and `/api/auth` routes; automatic localStorage fallback
 - **Browser Geolocation & Permissions APIs**
 - **Playwright** for browser verification/screenshots
 
@@ -141,14 +141,17 @@ npm start -- -p 3010   # http://localhost:3010
 | `npm run screenshots` | Playwright screenshots of home + map + agent (`scripts/screenshot.mjs`) |
 | `node scripts/responsive-audit.mjs` | Overflow / console-error audit on phone, iPad and desktop viewports |
 | `node scripts/test-permission-revoke.mjs` | Simulates revoking location mid-watch → checks auto stop + UI reset |
-| `node scripts/test-auth-pages.mjs` | E2E: signup → email OTP → login/logout, bcrypt + role storage; OTP never shown on screen (mail request intercepted for the code) |
-| `node scripts/test-maintenance-signup.mjs` | Admin-password gate (wrong rejected / right unlocks), maintenance signup → role `maintenance`, normal user blocked, logged-out gates |
+| `node scripts/test-auth-pages.mjs` | E2E: signup → email OTP → login/logout, bcrypt + role storage; OTP never shown on screen (mail request intercepted for the code). Fallback-mode test — run against a server with `MONGODB_URL=''`; DB mode is covered by `test-auth-db.mjs` |
+| `node scripts/test-maintenance-signup.mjs` | Admin-password gate (wrong rejected / right unlocks), maintenance signup → role `maintenance`, normal user blocked, logged-out gates. Fallback-mode test (run with `MONGODB_URL=''`) |
 | `node scripts/test-ticket-lifecycle.mjs` | E2E: 50 m GPS rule with distance prompt, one report/user/station/day limit, 10 reports → Faulty + ticket by last reporter + thank-you/3-hour message, My Raised Tickets filtering, hover labels, GPS-blocked close rejected, close audit + closure log, thank-you email + in-app thank-you, staff ticket attribution |
 | `node scripts/test-india-geo.mjs` | E2E: India dataset (763 districts → 1,526 stations, 2 per district, district filter grouped by state, paging) + inside-India variants (Delhi, Port Blair, Mumbai) + outside-India block (Colombo, Singapore) |
-| `node scripts/test-otp-emailed-ui.mjs` | Mocked email-success UI check: "Check your inbox", no demo code, verify + redirect |
-| `node scripts/test-otp-email.mjs` | Real Gmail E2E (needs SMTP egress): signup sends email, waits for `/tmp/zia-otp-code.txt` with the code, verifies |
-| `node scripts/test-otp-mail-e2e.mjs` | Hybrid inbox test: app OTP captured, emailed via the Gmail connection, code extracted from the real inbox, then entered in the signup UI |
-| `node scripts/test-email-verification-rules.mjs` | E2E: fake domains blocked, 2h pending window, 10m OTP deleted → resend, verify keeps user, unverified login auto-OTP, expired/never-signed-up common message, re-signup |
+| `node scripts/test-otp-emailed-ui.mjs` | Mocked email-success UI check: "Check your inbox", no demo code, verify + redirect. Fallback mode |
+| `node scripts/test-otp-email.mjs` | Real Gmail E2E (needs SMTP egress): signup sends email, waits for `/tmp/zia-otp-code.txt` with the code, verifies. Fallback mode |
+| `node scripts/test-otp-mail-e2e.mjs` | Hybrid inbox test (fallback mode): app OTP captured, emailed via the Gmail connection, code extracted from the real inbox, then entered in the signup UI |
+| `node scripts/test-email-verification-rules.mjs` | E2E: fake domains blocked, 2h pending window, 10m OTP deleted → resend, verify keeps user, unverified login auto-OTP, expired/never-signed-up common message, re-signup. Fallback mode |
+| `node scripts/smtp-capture.mjs` | Test-only local SMTP capture (127.0.0.1:2526 → `/tmp/zia-smtp-capture.jsonl`) used with `SMTP_HOST=127.0.0.1 SMTP_PORT=2526 SMTP_SECURE=false SMTP_AUTH=off` so DB-mode OTP mail can be read in this sandbox |
+| `MONGODB_DB=ziacharger_auth_test SMTP_CAPTURE_FILE=/tmp/zia-smtp-capture.jsonl node --env-file=.env scripts/test-auth-db.mjs` | MongoDB auth E2E: fake domains, pending 2h doc + fields, authenticated site lock, 10m OTP deletion, resend, verified doc cleanup, unverified login auto-OTP, expired user deletion + common message, re-signup, fresh-browser DB login, login-page state badge |
+| `OTP_TEST_NAME=Harry node scripts/test-db-account.mjs` | Real DB account flow: signup → server-generated OTP captured → deliver code to Gmail inbox → enter code from Gmail → verify; writes `screenshots/db-account-verified.png` |
 | `BASE_URL=... node scripts/demo-two-tabs.mjs` | Records the two-pane demo video (left: customer, right: maintenance; needs a MongoDB-backed server) → `screenshots/demo/ev-station-two-tabs.mp4` |
 
 ## Project structure
@@ -168,12 +171,14 @@ ev_charger_station/
 │   │   ├── indiaDistricts.ts  # 763 India districts (2 chargers each; hotel anchor coords, hotel hidden)
 │   │   ├── indiaGeo.ts        # India boundary polygon + isInIndia(lat,lng)
 │   │   ├── otp/send/route.ts  # POST /api/otp/send → Gmail SMTP OTP email (Nodemailer)
+│   │   ├── auth/route.ts      # POST /api/auth (signup/login/verify/resend → MongoDB; GET backend state)
+│   │   ├── authServer.ts      # Server-side MongoDB auth rules (bcrypt, OTP hash/mail, 2h/10m expiry)
 │   │   ├── auth/maintenance/route.ts  # POST /api/auth/maintenance → env MAINTENANCE_PASS check
 │   │   ├── notify/route.ts    # POST /api/notify → thank-you email after a ticket is closed
 │   │   ├── mailer.ts          # Shared server Nodemailer Gmail transport + sendMail() (CID attachments)
 │   │   ├── emailTemplates.ts  # Branded dark-emerald OTP + thank-you email templates
 │   │   ├── emailLogo.ts       # Embedded ziacharger logo PNG (base64) for email CID
-│   │   ├── authStore.ts       # bcrypt users, roles, OTP hashing/expiry, session (localStorage)
+│   │   ├── authStore.ts       # DB-first auth client wrapper + localStorage fallback + session
 │   │   ├── evStore.ts         # Stations, tickets, reports — MongoDB if connected, else localStorage
 │   │   └── gpstracker.js      # GPS helper (permission, fix, watch, 5s polling)
 │   ├── components/
@@ -200,7 +205,7 @@ ev_charger_station/
 
 ## Demo data note
 
-Station data is a **simulated all-India demo**: **763 districts × 2 chargers = 1,526 stations** across 36 states/UTs (`app/api/indiaDistricts.ts`). District rows come from GeoNames (ADM2); each charger is placed **36–74 m from a mapped OSM hotel anchor** — the hotel is never stored or shown. Old non-India data is ignored and re-seeded with this dataset. Changes are stored in `app/api/evStore.ts` — **MongoDB when `MONGODB_URL` is set and reachable, otherwise browser `localStorage`** (shared between customer page and maintenance console). Auth data (users/session/OTP) stays in `localStorage`. The design is built to connect to real chargers through OCPP or public APIs later.
+Station data is a **simulated all-India demo**: **763 districts × 2 chargers = 1,526 stations** across 36 states/UTs (`app/api/indiaDistricts.ts`). District rows come from GeoNames (ADM2); each charger is placed **36–74 m from a mapped OSM hotel anchor** — the hotel is never stored or shown. Old non-India data is ignored and re-seeded with this dataset. Changes are stored in `app/api/evStore.ts` — **MongoDB when `MONGODB_URL` is set and reachable, otherwise browser `localStorage`** (shared between customer page and maintenance console). Auth users/OTP are stored in MongoDB `users` when available, with browser `localStorage` as fallback. The design is built to connect to real chargers through OCPP or public APIs later.
 
 ## MongoDB backend (Mongoose models) + localStorage fallback
 
@@ -210,11 +215,11 @@ Station data is a **simulated all-India demo**: **763 districts × 2 chargers = 
   - `Station` → `stations` — stationId, name, district, state, address, lat/lng, connector, powerKw, pricePerKwh, status, lastUpdated, reportsCount
   - `Ticket` → `tickets` — ticketId, stationId, stationName, issue, source, status, time + raiser (`raiserType`, `raiserName`, `raiserEmail`, `raisedAt`) + closure audit (`closedByName`, `closedByEmail`, `closedAt`, `closeLat`, `closeLng`, `closeAccuracy`, `thankYouSent`)
   - `DriverReport` → `driverreports` — reportId, stationId, stationName, worked, time + reporter (`reporterName`, `reporterEmail`) + location (`lat`, `lng`, `accuracy`, `distanceMeters`, `counted`)
-  - `User` → `users` — person/account: name, email (unique), role (`user` | `maintenance`), emailVerified, passwordHash (bcrypt, `select:false`), otpHash/otpExpiresAt/otpAttempts
+  - `User` → `users` — person/account: name, email (unique), role (`user` | `maintenance`), emailVerified, verificationExpiresAt (pending signup 2h window), passwordHash (bcrypt, `select:false`), otpHash/otpExpiresAt/otpAttempts (OTP 10-minute window)
 - `app/api/db/route.ts`: GET/PUT `/api/db` calls `await connect()`; reads with `Station.find()`, `Ticket.find()`, `DriverReport.find()`; writes with `Station.bulkWrite()`, `Ticket.bulkWrite()`, `DriverReport.bulkWrite()` (upserts) + `deleteMany`. Responses keep the same `{ stations, tickets, reports }` shape (custom ids mapped as `id`).
 - First GET on an empty database returns `value: null` → `evStore` PUT seeds the models from the demo state.
 - **Fallback:** if `MONGODB_URL` is missing, connection/ping fails, or a read/write fails → route replies `backend: "local"` and `app/api/evStore.ts` uses its `localStorage` logic (`ziacharger-demo-v1`). localStorage is always kept as a mirror; the client stops retrying remote for that page session after a failure.
-- **Scope:** only `app/api/evStore.ts` uses MongoDB. `app/api/authStore.ts` stays localStorage-only — the `User` model exists but is not wired to auth yet.
+- **Auth in MongoDB (`app/api/auth/route.ts` → `app/api/authServer.ts`)** — `POST /api/auth` with `action: signup | login | verify | resend` handles accounts in the `users` collection (server bcrypt, OTP generation/mail, 2h pending pruning, 10m OTP deletion, attempt limits). Business errors return `{ok:false, backend:"mongodb", error}`; if MongoDB is missing/unreachable it replies `{ok:false, backend:"local"}` so `app/api/authStore.ts` runs the localStorage fallback. `GET /api/auth` returns the current auth backend for the login-page state badge. Server terminal logs: `[ziacharger] State: MongoDB backend (Atlas) — read ok` and `[ziacharger] Auth state: MongoDB backend — signup ok` (or `localStorage fallback ...`).
 - Demo caveat: `/api/db` has no auth/authorization yet — don't expose it publicly with a production DB.
 
 ## Email delivery (OTP + thank-you) — Gmail SMTP
@@ -224,14 +229,17 @@ Station data is a **simulated all-India demo**: **763 districts × 2 chargers = 
 - Env keys (in `.env`, git-ignored): `GMAIL_USER` and `GMAIL_APP_PASSWORD` (16-character Google App Password — spaces stripped, stored only in `.env`).
 - Response: `{ sent: true }` on success, `{ sent: false, error }` on validation/config/rate-limit/SMTP failure. The form shows "Check your inbox" (green, countdown) only when `emailed === true`; otherwise "Email not sent — tap Resend code" (amber) and no code.
 - `POST /api/notify` (`app/api/notify/route.ts`): after a maintenance user closes a customer-raised ticket the console calls it with `{ type: "ticket-closed", to, name, stationName, ticketId }`; it sends the automatic thank-you email through the same mailer and the ticket is marked `thankYouSent`. Failures don't block closing.
-- **Admin gate**: `POST /api/auth/maintenance` compares the submitted password with env `MAINTENANCE_PASS` (SHA-256 + `timingSafeEqual`, rate limit 5 attempts / 10 min / IP) and returns only `{ok:true|false}`. `.env` holds the generated 32-char value — never commit `.env`, never put it in memory/docs.
-- SMTP caveat: this sandbox blocks outbound SMTP (25/465/587 → ECONNREFUSED; HTTPS works), so real OTP/thank-you emails cannot be delivered here. Automated tests intercept `/api/otp/send` and `/api/notify`; on an SMTP-capable network the same code sends real mail. If deployment blocks SMTP, swap `mailer.ts` for an HTTPS email API.
+- `POST /api/auth` (MongoDB mode) sends OTP mail server-side using the same branded template; `POST /api/otp/send` remains for localStorage fallback mode.
+- Optional local SMTP relay for tests: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_AUTH=off` override the Gmail transport in `mailer.ts` (used by `scripts/smtp-capture.mjs`).
+- Admin gate: `POST /api/auth/maintenance` compares the submitted password with env `MAINTENANCE_PASS` (SHA-256 + `timingSafeEqual`, rate limit 5 attempts / 10 min / IP) and returns only `{ok:true|false}`. `.env` holds the generated 32-char value — never commit `.env`, never put it in memory/docs.
+- SMTP caveat: this sandbox blocks outbound SMTP (25/465/587 → ECONNREFUSED; HTTPS works), so real OTP/thank-you emails cannot be delivered from the app here. DB-mode tests run the app with `SMTP_HOST=127.0.0.1 SMTP_PORT=2526 SMTP_AUTH=off` against `scripts/smtp-capture.mjs` to read the OTP from captured mail; on an SMTP-capable network the same code sends real mail. Local fallback tests intercept `/api/otp/send` and `/api/notify`.
 
 ## Roadmap ideas
 
 - Real charger / OCPP integration and operator accounts
-- Protect `/api/db`, `/api/otp/send`, `/api/notify` and `/api/auth/maintenance` with real sessions/ownership; wire auth to the `User` model
-- Server-side auth + shared/durable OTP store (today auth/OTP lives in browser `localStorage`; a devtools user can edit their own role — the admin gate protects the signup flow, not the localStorage role)
+- Protect `/api/db`, `/api/auth`, `/api/otp/send`, `/api/notify` and `/api/auth/maintenance` with real server sessions/ownership
+- Replace the localStorage session with a signed HttpOnly cookie session (accounts + OTP are now in MongoDB; the browser session and page gates are still client-side)
+- Lock down maintenance signup so the role is bound to a short-lived server token from the admin gate
 - HTTPS email provider option when SMTP egress is blocked
 - Marker clustering / virtualization if the 1,526-pin India map feels heavy on low-end phones
 - Follow-up: verify every district's hotel anchor is inside its district (a few remote districts fall back to the nearest mapped hotel)

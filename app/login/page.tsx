@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { logIn, logOut, resendOtp, useAuth } from "@/app/api/authStore";
@@ -40,6 +40,22 @@ export default function LoginPage() {
     expiresAt: number;
     emailed: boolean;
   } | null>(null);
+  const [authBackend, setAuthBackend] = useState<"mongodb" | "local" | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { backend?: string }) => {
+        if (!cancelled) setAuthBackend(data.backend === "mongodb" ? "mongodb" : "local");
+      })
+      .catch(() => {
+        if (!cancelled) setAuthBackend("local");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -127,6 +143,37 @@ export default function LoginPage() {
 
           {/* Auth card */}
           <div className="w-full max-w-md mx-auto rounded-3xl bg-slate-900/90 border border-slate-800 p-7 sm:p-8 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                Auth state
+              </span>
+              <span
+                data-testid="auth-backend-state"
+                data-backend={authBackend ?? "checking"}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-mono ${
+                  authBackend === "mongodb"
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                    : authBackend === "local"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                      : "border-slate-700 bg-slate-950 text-slate-500"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    authBackend === "mongodb"
+                      ? "bg-emerald-400"
+                      : authBackend === "local"
+                        ? "bg-amber-400"
+                        : "bg-slate-500"
+                  }`}
+                />
+                {authBackend === "mongodb"
+                  ? "MongoDB backend"
+                  : authBackend === "local"
+                    ? "localStorage fallback"
+                    : "Checking…"}
+              </span>
+            </div>
             {ready && user ? (
               <div className="text-center space-y-5">
                 <div className="mx-auto h-14 w-14 rounded-2xl bg-emerald-600 flex items-center justify-center text-2xl shadow-lg shadow-emerald-600/30">
@@ -175,7 +222,7 @@ export default function LoginPage() {
                   </span>
                   <h2 className="text-2xl font-bold text-white mt-1">Log in to ziacharger</h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    Use the account you created in this browser.
+                    Use your ziacharger account email and password.
                   </p>
                 </div>
 
@@ -269,8 +316,21 @@ export default function LoginPage() {
                 </p>
 
                 <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-[11px] text-slate-500 leading-relaxed">
-                  Demo authentication: accounts are stored only in this browser
-                  (localStorage). Do not use a real password.
+                  {authBackend === "mongodb" ? (
+                    <>
+                      <span className="text-emerald-300 font-medium">MongoDB backend</span> —
+                      accounts are stored in the <code>users</code> collection; email
+                      verification is required before entering the map.
+                    </>
+                  ) : authBackend === "local" ? (
+                    <>
+                      <span className="text-amber-300 font-medium">localStorage fallback</span> —
+                      MongoDB is unavailable, so accounts stay in this browser only. Do not use
+                      a real password.
+                    </>
+                  ) : (
+                    <>Checking which auth backend is active…</>
+                  )}
                 </div>
               </div>
             )}

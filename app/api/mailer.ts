@@ -9,21 +9,30 @@ type GlobalWithMailer = typeof globalThis & {
 const g = globalThis as GlobalWithMailer;
 
 export function isMailConfigured(): boolean {
-  return Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+  const user = process.env.GMAIL_USER;
+  if (!user) return false;
+  // Local SMTP relay (testing): no Gmail password needed when AUTH is off.
+  if (process.env.SMTP_HOST && process.env.SMTP_AUTH === "off") return true;
+  return Boolean(process.env.GMAIL_APP_PASSWORD);
 }
 
-/** Cached Gmail SMTP transporter (App Password from env; never returned to clients). */
+/** Cached SMTP transporter (Gmail App Password from env by default; local relay via SMTP_*). */
 export function getMailer(): Transporter | null {
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;
-  if (!user || !pass) return null;
+  const host = process.env.SMTP_HOST || "smtp.gmail.com";
+  const port = Number(process.env.SMTP_PORT || 465);
+  const secure = process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465;
+  const authOff = process.env.SMTP_AUTH === "off";
+  if (!user || (!authOff && !pass)) return null;
 
   if (!g.__ziachargerMailer) {
     g.__ziachargerMailer = nodemailer.createTransport({
-      host: "smtp.gmail.com",
-      port: 465,
-      secure: true,
-      auth: { user, pass },
+      host,
+      port,
+      secure,
+      ...(authOff ? {} : { auth: { user, pass } }),
+      ...(host !== "smtp.gmail.com" ? { tls: { rejectUnauthorized: false } } : {}),
     });
   }
   return g.__ziachargerMailer;
