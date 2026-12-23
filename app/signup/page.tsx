@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUp, useAuth } from "@/app/api/authStore";
+import { PASSWORD_HINT, checkPassword } from "@/app/api/passwordRules";
 import VerifyOtpForm from "@/app/components/VerifyOtpForm";
 
 const HIGHLIGHTS = [
@@ -42,6 +43,7 @@ export default function SignupPage() {
     expiresAt: number;
     emailed: boolean;
   } | null>(null);
+  const passwordCheck = checkPassword(password);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -53,6 +55,10 @@ export default function SignupPage() {
     }
     if (password !== confirm) {
       setError("Passwords do not match. Please re-enter them.");
+      return;
+    }
+    if (!passwordCheck.valid) {
+      setError(passwordCheck.error ?? "Password does not meet the requirements.");
       return;
     }
 
@@ -226,7 +232,7 @@ export default function SignupPage() {
                         autoComplete="new-password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 8 characters"
+                        placeholder="8+ chars + 1 special character"
                         className={`${INPUT_CLASS} pr-16`}
                         required
                       />
@@ -239,7 +245,23 @@ export default function SignupPage() {
                         {showPassword ? "HIDE" : "SHOW"}
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-500">Minimum 8 characters.</p>
+                    <p className="text-[10px] text-slate-500">{PASSWORD_HINT}</p>
+                    {password && (
+                      <p
+                        data-testid="password-strength"
+                        data-level={passwordCheck.level}
+                        className={`text-[10px] font-mono ${
+                          passwordCheck.level === "strong"
+                            ? "text-emerald-400"
+                            : passwordCheck.level === "medium"
+                              ? "text-amber-400"
+                              : "text-rose-400"
+                        }`}
+                      >
+                        Strength:{" "}
+                        <span className="font-semibold uppercase">{passwordCheck.level}</span>
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
