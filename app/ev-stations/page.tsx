@@ -177,6 +177,7 @@ export default function EvChargingControlPage() {
   const accuracyCircleRef = useRef<LeafletCircle | null>(null);
   const gpsWatchRef = useRef<number | null>(null);
   const hasFittedRef = useRef<boolean>(false);
+  const lastZoomedDistrictRef = useRef<string | null>(null);
   const [mapReady, setMapReady] = useState<boolean>(false);
 
   // Check the browser's current location-permission state on mount.
@@ -352,7 +353,7 @@ export default function EvChargingControlPage() {
         popupAnchor: [0, -34],
       });
 
-      L.marker([st.lat, st.lng], { icon })
+      L.marker([st.lat, st.lng], { icon, title: st.name, alt: st.name })
         .bindPopup(
           `<div class="ev-popup">
             <span class="ev-popup-badge" style="background:${badge.bg};color:${badge.color}">${st.status}</span>
@@ -376,6 +377,25 @@ export default function EvChargingControlPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, stationSignature]);
+
+  // When a district is picked, zoom in so its two nearby chargers get separate,
+  // clickable pins (they are only ~50-100 m apart and overlap at the default zoom).
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    if (selectedDistrict === "All Districts") {
+      lastZoomedDistrictRef.current = null;
+      return;
+    }
+    if (lastZoomedDistrictRef.current === selectedDistrict) return;
+    const points = filteredStations.map((s) => [s.lat, s.lng] as [number, number]);
+    if (points.length === 0) return;
+    lastZoomedDistrictRef.current = selectedDistrict;
+    if (points.length === 1) {
+      mapRef.current.flyTo(points[0], 17, { duration: 0.35 });
+    } else {
+      mapRef.current.flyToBounds(points, { padding: [70, 70], maxZoom: 17, duration: 0.35 });
+    }
+  }, [mapReady, selectedDistrict, filteredStations]);
 
   function recenterMap() {
     mapRef.current?.flyTo([driverLat, driverLng], 12, { duration: 0.8 });

@@ -243,7 +243,7 @@ export default function MaintenanceSignupPage() {
                     autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Staff name"
+                    placeholder="Enter your name"
                     className={INPUT_CLASS}
                     required
                   />
