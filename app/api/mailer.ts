@@ -53,12 +53,17 @@ export async function sendMail(options: {
 
   try {
     await transporter.sendMail({
-      from: `"ziacharger" <${user}>`,
+      from: `"${process.env.MAIL_FROM_NAME || "ziacharger"}" <${user}>`,
+      replyTo: process.env.MAIL_REPLY_TO || user,
       to: options.to,
       subject: options.subject,
       text: options.text,
       html: options.html,
       attachments: options.attachments,
+      headers: {
+        "Auto-Submitted": "auto-generated",
+        "X-Auto-Response-Suppress": "All",
+      },
     });
     return { sent: true };
   } catch (error) {

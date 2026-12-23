@@ -110,41 +110,47 @@ export function buildOtpEmail(options: {
   const otp = escapeHtml(options.otp);
   const ttl = options.ttlMinutes ?? 10;
 
-  const contentHtml = `
-    <p style="margin:0 0 8px;font-family:'Courier New',Consolas,monospace;font-size:11px;letter-spacing:2px;color:#34d399;font-weight:700;">VERIFY YOUR EMAIL</p>
-    <h1 style="margin:0 0 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:26px;line-height:1.25;color:#f8fafc;font-weight:700;">Your ziacharger verification code</h1>
-    <p style="margin:0 0 22px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:14px;line-height:1.65;color:#94a3b8;">
-      Hi ${name}, use this 6-digit code to verify your email and activate your ziacharger account.
-    </p>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-      <tr>
-        <td align="center" style="padding:22px 12px;background-color:#020617;border:1px solid #134e4a;border-radius:16px;">
-          <span style="font-family:'Courier New',Consolas,monospace;font-size:36px;line-height:1;font-weight:700;letter-spacing:12px;color:#34d399;mso-line-height-rule:exactly;">${otp}</span>
-        </td>
-      </tr>
-    </table>
-    <p style="margin:16px 0 0;text-align:center;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;color:#94a3b8;">
-      ⏱ This code expires in <strong style="color:#e2e8f0;">${ttl} minutes</strong>
-    </p>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:22px;">
-      <tr>
-        <td style="padding:12px 14px;background-color:#0f172a;border:1px solid #1e293b;border-radius:10px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.65;color:#94a3b8;">
-          <strong style="color:#cbd5e1;">Didn't request this?</strong> You can safely ignore this email — nobody can verify your email without this code.
-        </td>
-      </tr>
-    </table>
-    <p style="margin:18px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#64748b;line-height:1.6;">
-      Enter the code on the ziacharger verification screen. For your security, the code is never displayed in the app — only in this email.
-    </p>`;
+  // Inbox-focused transactional layout: simple light HTML, no embedded image
+  // and no promotional blocks (those are reserved for the thank-you email).
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ziacharger verification code</title>
+</head>
+<body style="margin:0;padding:0;background-color:#ffffff;color:#0f172a;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff;">
+    <tr>
+      <td align="center" style="padding:24px 12px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+          <tr>
+            <td style="padding:0 0 14px 2px;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:700;color:#059669;">ziacharger</td>
+          </tr>
+          <tr>
+            <td style="padding:18px 20px;border:1px solid #e2e8f0;border-radius:12px;background-color:#f8fafc;">
+              <p style="margin:0 0 14px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#0f172a;">Hi ${name},</p>
+              <p style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#334155;">Use this 6-digit code to verify your email and finish creating your ziacharger account:</p>
+              <p style="margin:0 0 18px;font-family:'Courier New',Consolas,monospace;font-size:34px;line-height:1.2;font-weight:700;letter-spacing:8px;color:#0f172a;">${otp}</p>
+              <p style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#334155;">This code expires in ${ttl} minutes.</p>
+              <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#64748b;">If you didn't request this code, you can ignore this email. Never share this code with anyone.</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 2px 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#64748b;">This is an automated message from ziacharger. Please don't reply to this email.</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 
   return {
-    subject: `${otp} is your ziacharger verification code`,
-    text: `Hi ${options.name.trim() || "there"},\n\nYour ziacharger verification code is ${otp}.\nIt expires in ${ttl} minutes.\n\nIf you didn't request this, you can ignore this email.\n\n— ziacharger · EV Charger Station`,
-    html: renderShell({
-      preheader: `Your ziacharger verification code ${otp} — expires in ${ttl} minutes.`,
-      contentHtml,
-    }),
-    attachments: [getLogoAttachment()],
+    subject: `Your ziacharger verification code is ${otp}`,
+    text: `Hi ${options.name.trim() || "there"},\n\nUse this code to verify your email and finish creating your ziacharger account:\n\n${otp}\n\nThis code expires in ${ttl} minutes.\nIf you didn't request this code, you can ignore this email. Never share this code with anyone.\n\n— ziacharger`,
+    html,
+    attachments: [],
   };
 }
 
