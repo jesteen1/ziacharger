@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUp, useAuth } from "@/app/api/authStore";
 import { PASSWORD_HINT, checkPassword } from "@/app/api/passwordRules";
+import PasswordStrengthMeter from "@/app/components/PasswordStrengthMeter";
 import VerifyOtpForm from "@/app/components/VerifyOtpForm";
 
 const INPUT_CLASS =
@@ -290,7 +291,7 @@ export default function MaintenanceSignupPage() {
                       autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="8+ chars + 1 special character"
+                      placeholder="Enter your password"
                       className={`${INPUT_CLASS} pr-16`}
                       required
                     />
@@ -304,22 +305,7 @@ export default function MaintenanceSignupPage() {
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-500">{PASSWORD_HINT}</p>
-                  {password && (
-                    <p
-                      data-testid="password-strength"
-                      data-level={passwordCheck.level}
-                      className={`text-[10px] font-mono ${
-                        passwordCheck.level === "strong"
-                          ? "text-emerald-400"
-                          : passwordCheck.level === "medium"
-                            ? "text-amber-400"
-                            : "text-rose-400"
-                      }`}
-                    >
-                      Strength:{" "}
-                      <span className="font-semibold uppercase">{passwordCheck.level}</span>
-                    </p>
-                  )}
+                  {password && <PasswordStrengthMeter level={passwordCheck.level} />}
                 </div>
 
                 <div className="space-y-1.5">

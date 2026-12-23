@@ -271,7 +271,7 @@ export default function LoginPage() {
                         autoComplete="current-password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Your password"
+                        placeholder="Enter your password"
                         className={`${INPUT_CLASS} pr-16`}
                         required
                       />
