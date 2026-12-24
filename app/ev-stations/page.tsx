@@ -117,7 +117,8 @@ export default function EvChargingControlPage() {
       )
     : [];
 
-  // India districts present in the dataset, grouped by state/UT for the filter.
+  // Unique districts present in the station dataset (station rows repeat each
+  // district twice) — Set deduplicates `${state}::${district}` keys.
   const districtOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: Array<{ key: string; district: string; state: string }> = [];
