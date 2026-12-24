@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
 import AuthNav from "@/app/components/AuthNav";
+import ReportPopup, { type ReportPopupData } from "@/app/components/ReportPopup";
 import {
   clearWatch,
   getCurrentPosition,
@@ -42,7 +43,10 @@ interface ChatMessage {
 
 type LeafletModule = typeof import("leaflet");
 
+type ConnectorFilter = Connector | "All";
+
 const CONNECTORS: Connector[] = ["CCS2", "Type 2", "CHAdeMO", "Tesla Supercharger"];
+const CONNECTOR_FILTERS: ConnectorFilter[] = ["All", ...CONNECTORS];
 
 // Default simulated position (New Delhi, India) used before the user allows GPS.
 const DEFAULT_LAT = 28.6139;
@@ -146,7 +150,7 @@ export default function EvChargingControlPage() {
   const [selectedDistrict, setSelectedDistrict] = useState<string>("All Districts");
   const [listLimit, setListLimit] = useState<number>(PAGE_SIZE);
   const [outOfIndia, setOutOfIndia] = useState<boolean>(false);
-  const [selectedConnector, setSelectedConnector] = useState<Connector>("CCS2");
+  const [selectedConnector, setSelectedConnector] = useState<ConnectorFilter>("All");
 
   // GPS state — starts with a simulated position until the browser grants access.
   const [driverLat, setDriverLat] = useState<number>(DEFAULT_LAT);
@@ -155,6 +159,56 @@ export default function EvChargingControlPage() {
   const [gpsTracking, setGpsTracking] = useState<boolean>(false);
   const [gpsBusy, setGpsBusy] = useState<boolean>(false);
   const [usingRealGps, setUsingRealGps] = useState<boolean>(false);
+  const nearbyDistrictOptions = useMemo(() => {
+    if (!usingRealGps) return [] as Array<{
+      key: string;
+      district: string;
+      state: string;
+      distanceKm: number;
+      isCurrent: boolean;
+    }>;
+
+    const coordsByDistrict = new Map<string, Array<{ lat: number; lng: number }>>();
+    for (const station of stations) {
+      const key = `${station.state}::${station.district}`;
+      const list = coordsByDistrict.get(key) ?? [];
+      list.push({ lat: station.lat, lng: station.lng });
+      coordsByDistrict.set(key, list);
+    }
+
+    return districtOptions
+      .map((option) => {
+        const coords = coordsByDistrict.get(option.key) ?? [];
+        const distanceKm = coords.length
+          ? Math.min(
+              ...coords.map((c) =>
+                calculateDistanceKm(driverLat, driverLng, c.lat, c.lng)
+              )
+            )
+          : Number.POSITIVE_INFINITY;
+        return { ...option, distanceKm };
+      })
+      .filter((option) => Number.isFinite(option.distanceKm))
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .slice(0, 5)
+      .map((option, index) => ({ ...option, isCurrent: index === 0 }));
+  }, [usingRealGps, districtOptions, stations, driverLat, driverLng]);
+
+  const gpsCurrentDistrictKey = nearbyDistrictOptions[0]?.key ?? null;
+  const lastGpsDistrictKeyRef = useRef<string | null>(null);
+
+  // GPS only updates the district state when it enters a new district; the menu
+  // stays editable, so a manual choice is kept while GPS stays in the same district.
+  useEffect(() => {
+    if (!gpsTracking || !usingRealGps) {
+      lastGpsDistrictKeyRef.current = null;
+      return;
+    }
+    if (!gpsCurrentDistrictKey) return;
+    if (lastGpsDistrictKeyRef.current === gpsCurrentDistrictKey) return;
+    lastGpsDistrictKeyRef.current = gpsCurrentDistrictKey;
+    setSelectedDistrict(gpsCurrentDistrictKey);
+  }, [gpsTracking, usingRealGps, gpsCurrentDistrictKey]);
   const [gpsPermission, setGpsPermission] = useState<GpsPermissionState>("unknown");
   const [gpsStatus, setGpsStatus] = useState<string>("GPS ready — click Enable Live GPS");
 
@@ -167,6 +221,7 @@ export default function EvChargingControlPage() {
     },
   ]);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const [reportPopup, setReportPopup] = useState<ReportPopupData | null>(null);
 
   // Leaflet map instances
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -177,7 +232,6 @@ export default function EvChargingControlPage() {
   const accuracyCircleRef = useRef<LeafletCircle | null>(null);
   const gpsWatchRef = useRef<number | null>(null);
   const hasFittedRef = useRef<boolean>(false);
-  const lastZoomedDistrictRef = useRef<string | null>(null);
   const [mapReady, setMapReady] = useState<boolean>(false);
 
   // Check the browser's current location-permission state on mount.
@@ -325,14 +379,17 @@ export default function EvChargingControlPage() {
     }))
     .sort((a, b) => a.distanceKm - b.distanceKm);
 
-  const filteredStations = stationsWithDistance.filter(
-    (s) =>
+  const filteredStations = stationsWithDistance.filter((s) => {
+    const districtMatch =
       selectedDistrict === "All Districts" ||
-      `${s.state}::${s.district}` === selectedDistrict
-  );
+      `${s.state}::${s.district}` === selectedDistrict;
+    const connectorMatch =
+      selectedConnector === "All" || s.connector === selectedConnector;
+    return districtMatch && connectorMatch;
+  });
 
-  // Re-draw station pins whenever the visible list or a status changes.
-  const stationSignature = filteredStations
+  // Map pins always show every station; list/dashboard uses filteredStations.
+  const stationSignature = stationsWithDistance
     .map((s) => `${s.id}:${s.status}:${s.distanceKm}`)
     .join("|");
 
@@ -342,7 +399,7 @@ export default function EvChargingControlPage() {
     const layer = stationLayerRef.current;
     layer.clearLayers();
 
-    filteredStations.forEach((st) => {
+    stationsWithDistance.forEach((st) => {
       const color = STATUS_COLORS[st.status];
       const badge = STATUS_BADGES[st.status];
       const icon = L.divIcon({
@@ -368,34 +425,15 @@ export default function EvChargingControlPage() {
         .addTo(layer);
     });
 
-    if (!hasFittedRef.current && filteredStations.length > 0 && mapRef.current) {
+    if (!hasFittedRef.current && stationsWithDistance.length > 0 && mapRef.current) {
       hasFittedRef.current = true;
       mapRef.current.fitBounds(
-        filteredStations.map((s) => [s.lat, s.lng] as [number, number]),
+        stationsWithDistance.map((s) => [s.lat, s.lng] as [number, number]),
         { padding: [56, 56] }
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, stationSignature]);
-
-  // When a district is picked, zoom in so its two nearby chargers get separate,
-  // clickable pins (they are only ~50-100 m apart and overlap at the default zoom).
-  useEffect(() => {
-    if (!mapReady || !mapRef.current) return;
-    if (selectedDistrict === "All Districts") {
-      lastZoomedDistrictRef.current = null;
-      return;
-    }
-    if (lastZoomedDistrictRef.current === selectedDistrict) return;
-    const points = filteredStations.map((s) => [s.lat, s.lng] as [number, number]);
-    if (points.length === 0) return;
-    lastZoomedDistrictRef.current = selectedDistrict;
-    if (points.length === 1) {
-      mapRef.current.flyTo(points[0], 17, { duration: 0.35 });
-    } else {
-      mapRef.current.flyToBounds(points, { padding: [70, 70], maxZoom: 17, duration: 0.35 });
-    }
-  }, [mapReady, selectedDistrict, filteredStations]);
 
   function recenterMap() {
     mapRef.current?.flyTo([driverLat, driverLng], 12, { duration: 0.8 });
@@ -464,7 +502,11 @@ export default function EvChargingControlPage() {
     const before = stations.find((s) => s.id === stationId);
     if (!before) return;
     if (!user) {
-      setBannerMessage("Please log in to report a charger.");
+      setReportPopup({
+        kind: "error",
+        title: "Login required",
+        message: "Please log in to report a charger.",
+      });
       return;
     }
 
@@ -481,11 +523,13 @@ export default function EvChargingControlPage() {
         });
         position = { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy };
       } catch (err) {
-        setBannerMessage(
-          `Location is needed to report a broken charger. Allow location access and try again.${
+        setReportPopup({
+          kind: "warning",
+          title: "Location needed",
+          message: `Location is needed to report a broken charger. Allow location access and try again.${
             err instanceof Error ? ` (${err.message})` : ""
-          }`
-        );
+          }`,
+        });
         return;
       }
     }
@@ -498,39 +542,70 @@ export default function EvChargingControlPage() {
     );
 
     if (!result.recorded) {
-      if (result.reason === "not_near") {
-        setBannerMessage(
-          `Please raise the ticket near the charging station — you're about ${Math.round(result.distanceMeters ?? 0)} m away from '${before.name}'. Reports count only within ${REPORT_RADIUS_M} m of the charger.`
-        );
-      } else if (result.reason === "daily_limit") {
-        setBannerMessage(
-          `You already reported '${before.name}' today. You can report this station again tomorrow.`
-        );
-      } else if (result.reason === "location_required") {
-        setBannerMessage(
-          "Location is needed to report a broken charger. Allow location access and try again."
-        );
-      } else if (result.reason === "login_required") {
-        setBannerMessage("Please log in to report a charger.");
-      } else {
-        setBannerMessage("The report could not be recorded. Please try again.");
+      switch (result.reason) {
+        case "not_near":
+          setReportPopup({
+            kind: "warning",
+            title: "Too far from the charger",
+            message: `Please raise the ticket near the charging station — you're about ${Math.round(
+              result.distanceMeters ?? 0
+            )} m away from '${before.name}'. Reports count only within ${REPORT_RADIUS_M} m of the charger.`,
+          });
+          break;
+        case "daily_limit":
+          setReportPopup({
+            kind: "warning",
+            title: "Already reported today",
+            message: `You already reported '${before.name}' today. You can report this station again tomorrow.`,
+          });
+          break;
+        case "location_required":
+          setReportPopup({
+            kind: "warning",
+            title: "Location needed",
+            message:
+              "Location is needed to report a broken charger. Allow location access and try again.",
+          });
+          break;
+        case "login_required":
+          setReportPopup({
+            kind: "error",
+            title: "Login required",
+            message: "Please log in to report a charger.",
+          });
+          break;
+        default:
+          setReportPopup({
+            kind: "error",
+            title: "Report failed",
+            message: "The report could not be recorded. Please try again.",
+          });
       }
       return;
     }
 
     const nextFaulty = before.reportsCount.faulty + (worked ? 0 : 1);
     if (result.ticketCreated) {
-      setBannerMessage(
-        `Ticket raised for '${before.name}' — thank you for reporting it! You can find another working charger nearby, or we will fix this one within 3 hours.`
-      );
+      setReportPopup({
+        kind: "success",
+        title: "Ticket raised",
+        message: `Ticket raised for '${before.name}' — thank you for reporting it! You can find another working charger nearby, or we will fix this one within 3 hours.`,
+      });
     } else if (!worked) {
-      setBannerMessage(
-        `Driver report recorded for '${before.name}' (${before.district}): Not Working 🔴 — ${Math.min(nextFaulty, BROKEN_REPORT_THRESHOLD)}/${BROKEN_REPORT_THRESHOLD} broken reports (within ${REPORT_RADIUS_M} m of the charger).`
-      );
+      setReportPopup({
+        kind: "success",
+        title: "Report saved",
+        message: `Driver report recorded for '${before.name}' (${before.district}): Not Working 🔴 — ${Math.min(
+          nextFaulty,
+          BROKEN_REPORT_THRESHOLD
+        )}/${BROKEN_REPORT_THRESHOLD} broken reports (within ${REPORT_RADIUS_M} m of the charger).`,
+      });
     } else {
-      setBannerMessage(
-        `Driver report recorded for '${before.name}' (${before.district}): Worked 🟢`
-      );
+      setReportPopup({
+        kind: "success",
+        title: "Report saved",
+        message: `Driver report recorded for '${before.name}' (${before.district}): Worked 🟢`,
+      });
     }
   }
 
@@ -543,6 +618,11 @@ export default function EvChargingControlPage() {
     setChatMessages((prev) => [...prev, { role: "user", content: userText }]);
 
     const connector = detectConnectorFromText(userText) ?? selectedConnector;
+    const connectorLabel = connector === "All" ? "any connector" : connector;
+    const connectorStationsLabel =
+      connector === "All" ? "stations of any connector type" : `${connector} stations`;
+    const connectorMatches = (s: GeoStation) =>
+      connector === "All" || s.connector === connector;
     const selectedOption = districtOptions.find((o) => o.key === selectedDistrict);
     const district =
       detectDistrictFromText(userText, knownDistrictNames) ??
@@ -552,18 +632,18 @@ export default function EvChargingControlPage() {
       district === "All Districts" || s.district === district;
 
     const availableWorking = stationsWithDistance.filter(
-      (s) => inDistrict(s) && s.connector === connector && s.status === "Available"
+      (s) => inDistrict(s) && connectorMatches(s) && s.status === "Available"
     );
     const anyWorking = stationsWithDistance.filter(
       (s) =>
         inDistrict(s) &&
-        s.connector === connector &&
+        connectorMatches(s) &&
         (s.status === "Available" || s.status === "Charging")
     );
     const faultyStations = stationsWithDistance.filter(
       (s) =>
         inDistrict(s) &&
-        s.connector === connector &&
+        connectorMatches(s) &&
         (s.status === "Faulty" || s.status === "Offline")
     );
 
@@ -580,7 +660,7 @@ export default function EvChargingControlPage() {
           ...prev,
           {
             role: "assistant",
-            content: `Operator alerts for ${connector} in ${district}:\n\n${lines}\n\nRepair tickets are already created in Zoho Desk / Cliq.`,
+            content: `Operator alerts for ${connectorLabel} in ${district}:\n\n${lines}\n\nRepair tickets are already created in Zoho Desk / Cliq.`,
           },
         ]);
         return;
@@ -592,7 +672,7 @@ export default function EvChargingControlPage() {
           ...prev,
           {
             role: "assistant",
-            content: `🚗 [${usingRealGps ? "GPS Tracked" : "Position Approx."}] Nearest working & available station in ${best.district} matching ${connector}:\n\n📍 ${best.name} (${best.address})\n📏 Distance: ${best.distanceKm} km from your location\n⚡ Power: ${best.powerKw} kW | 💰 Price: ₹${best.pricePerKwh}/kWh\n🟢 Status: Verified Working & Free\n\nNavigation route dispatched! Drive safely.`,
+            content: `🚗 [${usingRealGps ? "GPS Tracked" : "Position Approx."}] Nearest working & available station in ${best.district} matching ${connectorLabel}:\n\n📍 ${best.name} (${best.address})\n📏 Distance: ${best.distanceKm} km from your location\n⚡ Power: ${best.powerKw} kW | 💰 Price: ₹${best.pricePerKwh}/kWh\n🟢 Status: Verified Working & Free\n\nNavigation route dispatched! Drive safely.`,
             recommendedStationId: best.id,
           },
         ]);
@@ -602,7 +682,7 @@ export default function EvChargingControlPage() {
           ...prev,
           {
             role: "assistant",
-            content: `⚠️ No fully free chargers for ${connector} right now, but here is the closest active station (${best.distanceKm} km away):\n\n📍 ${best.name} (${best.district}) — ${best.status}`,
+            content: `⚠️ No fully free chargers for ${connectorLabel} right now, but here is the closest active station (${best.distanceKm} km away):\n\n📍 ${best.name} (${best.district}) — ${best.status}`,
             recommendedStationId: best.id,
           },
         ]);
@@ -611,7 +691,7 @@ export default function EvChargingControlPage() {
           ...prev,
           {
             role: "assistant",
-            content: `❌ Warning: All ${connector} stations in ${district} are currently Faulty or Offline! Operator tickets have been raised automatically.`,
+            content: `❌ Warning: All ${connectorStationsLabel} in ${district} are currently Faulty or Offline! Operator tickets have been raised automatically.`,
           },
         ]);
       }
@@ -898,9 +978,9 @@ export default function EvChargingControlPage() {
 
             <div className="absolute top-3 left-3 z-[1000] flex flex-col items-start gap-2 pointer-events-none">
               <div className="px-3 py-1.5 rounded-full bg-white/95 text-slate-800 text-[11px] font-semibold shadow-md">
-                <span className="sm:hidden">📍 {filteredStations.length} stations</span>
+                <span className="sm:hidden">📍 {stationsWithDistance.length} stations</span>
                 <span className="hidden sm:inline">
-                  📍 {filteredStations.length} stations ·{" "}
+                  📍 {stationsWithDistance.length} stations ·{" "}
                   {usingRealGps ? "Live GPS position" : "Simulated position"}
                 </span>
               </div>
@@ -957,6 +1037,7 @@ export default function EvChargingControlPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={selectedDistrict}
+                  title="Filter stations by district"
                   onChange={(e) => {
                     setSelectedDistrict(e.target.value);
                     setListLimit(PAGE_SIZE);
@@ -964,28 +1045,44 @@ export default function EvChargingControlPage() {
                   className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
                 >
                   <option value="All Districts">All Districts</option>
-                  {groupedDistricts.map(([state, list]) => (
-                    <optgroup key={state} label={state}>
-                      {list.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.district}
+                  {nearbyDistrictOptions.length > 0 && (
+                    <optgroup label="Nearby districts (GPS)">
+                      {nearbyDistrictOptions.map((o) => (
+                        <option key={`nearby-${o.key}`} value={o.key}>
+                          {o.district} · {o.distanceKm.toFixed(1)} km
+                          {o.isCurrent ? " · current" : ""}
                         </option>
                       ))}
                     </optgroup>
-                  ))}
+                  )}
+                  {groupedDistricts.map(([state, list]) => {
+                    const remaining = list.filter(
+                      (o) => !nearbyDistrictOptions.some((n) => n.key === o.key)
+                    );
+                    if (remaining.length === 0) return null;
+                    return (
+                      <optgroup key={state} label={state}>
+                        {remaining.map((o) => (
+                          <option key={o.key} value={o.key}>
+                            {o.district}
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
                 </select>
 
                 <select
                   value={selectedConnector}
                   onChange={(e) => {
-                    setSelectedConnector(e.target.value as Connector);
+                    setSelectedConnector(e.target.value as ConnectorFilter);
                     setListLimit(PAGE_SIZE);
                   }}
                   className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white focus:outline-none"
                 >
-                  {CONNECTORS.map((c) => (
+                  {CONNECTOR_FILTERS.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {c === "All" ? "All" : c}
                     </option>
                   ))}
                 </select>
@@ -994,7 +1091,8 @@ export default function EvChargingControlPage() {
 
             <div className="space-y-4">
               {filteredStations.slice(0, listLimit).map((st) => {
-                const isMatchingConnector = st.connector === selectedConnector;
+                const isMatchingConnector =
+                  selectedConnector !== "All" && st.connector === selectedConnector;
                 return (
                   <div
                     key={st.id}
@@ -1182,7 +1280,11 @@ export default function EvChargingControlPage() {
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder={`Ask agent to find closest ${selectedConnector}...`}
+                    placeholder={
+                      selectedConnector === "All"
+                        ? "Ask agent to find the nearest working charger..."
+                        : `Ask agent to find closest ${selectedConnector}...`
+                    }
                     className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-indigo-500"
                   />
                   <button
@@ -1282,6 +1384,10 @@ export default function EvChargingControlPage() {
           Maintenance console
         </Link>
       </footer>
+
+      {reportPopup && (
+        <ReportPopup popup={reportPopup} onClose={() => setReportPopup(null)} />
+      )}
     </div>
   );
 }
