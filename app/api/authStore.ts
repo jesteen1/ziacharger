@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import bcrypt from "bcryptjs";
+import { checkPassword } from "./passwordRules";
 
 export type UserRole = "user" | "maintenance";
 
@@ -261,8 +262,9 @@ async function localSignUp({ name, email, password, role }: SignUpInput): Promis
       "Please use a real email address — fake, test or temporary email IDs are not allowed."
     );
   }
-  if (password.length < 8) {
-    throw new Error("Password must be at least 8 characters long.");
+  const passwordError = checkPassword(password).error;
+  if (passwordError) {
+    throw new Error(passwordError);
   }
 
   const rawUsers = readUsers();

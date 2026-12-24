@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUp, useAuth } from "@/app/api/authStore";
+import { PASSWORD_HINT, checkPassword } from "@/app/api/passwordRules";
+import PasswordStrengthMeter from "@/app/components/PasswordStrengthMeter";
 import VerifyOtpForm from "@/app/components/VerifyOtpForm";
 
 const HIGHLIGHTS = [
@@ -42,6 +44,7 @@ export default function SignupPage() {
     expiresAt: number;
     emailed: boolean;
   } | null>(null);
+  const passwordCheck = checkPassword(password);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -53,6 +56,10 @@ export default function SignupPage() {
     }
     if (password !== confirm) {
       setError("Passwords do not match. Please re-enter them.");
+      return;
+    }
+    if (!passwordCheck.valid) {
+      setError(passwordCheck.error ?? "Password does not meet the requirements.");
       return;
     }
 
@@ -185,7 +192,7 @@ export default function SignupPage() {
                       autoComplete="name"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Jesteen"
+                      placeholder="Enter your name"
                       className={INPUT_CLASS}
                       required
                     />
@@ -226,7 +233,7 @@ export default function SignupPage() {
                         autoComplete="new-password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 8 characters"
+                        placeholder="Enter your password"
                         className={`${INPUT_CLASS} pr-16`}
                         required
                       />
@@ -239,7 +246,8 @@ export default function SignupPage() {
                         {showPassword ? "HIDE" : "SHOW"}
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-500">Minimum 8 characters.</p>
+                    <p className="text-[10px] text-slate-500">{PASSWORD_HINT}</p>
+                    {password && <PasswordStrengthMeter level={passwordCheck.level} />}
                   </div>
 
                   <div className="space-y-1.5">

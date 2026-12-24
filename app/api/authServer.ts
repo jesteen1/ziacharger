@@ -9,6 +9,7 @@ import {
 import { User } from "@/app/models";
 import { isMailConfigured, sendMail } from "./mailer";
 import { buildOtpEmail } from "./emailTemplates";
+import { checkPassword } from "./passwordRules";
 
 export type AuthRole = "user" | "maintenance";
 
@@ -179,8 +180,9 @@ async function signup(body: Record<string, unknown>): Promise<AuthResult> {
       "Please use a real email address — fake, test or temporary email IDs are not allowed."
     );
   }
-  if (password.length < 8) {
-    throw new AuthError("Password must be at least 8 characters long.");
+  const passwordError = checkPassword(password).error;
+  if (passwordError) {
+    throw new AuthError(passwordError);
   }
 
   await pruneExpiredPending();
