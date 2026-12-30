@@ -4,7 +4,7 @@
 
 An EV charging station finder with a live map, browser GPS tracking and a Zia Agent assistant that recommends the nearest working charger, reroutes when a station fails, and raises repair tickets for operators.
 
-Built by **Jesteen** for the Zoho Developer Community Hackathon 2026.
+Built for the Zoho Developer Community Hackathon 2026.
 
 ![ziacharger home page](screenshots/ev-station-home.png)
 
@@ -249,4 +249,4 @@ Station data is a **simulated all-India demo**: **763 districts × 2 chargers = 
 
 ## License
 
-MIT — see [LICENSE](LICENSE). © 2026 Jesteen.
+MIT — see [LICENSE](LICENSE). © 2026.
